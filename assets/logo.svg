@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="512" height="512" role="img" aria-label="doljabi">
+  <rect width="96" height="96" rx="22" fill="#1B2440"/>
+  <g transform="translate(17 16)">
+  <path d="M47 14H23a8 8 0 0 0-8 8v20a8 8 0 0 0 8 8h24" fill="none" stroke="#F7F3EA" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="40" cy="32" r="8.5" fill="#F0533F"/>
+  </g>
+</svg>

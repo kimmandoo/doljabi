@@ -1,0 +1,22 @@
+{
+  "name": "doljabi",
+  "version": "0.1.0",
+  "description": "Delegate work to other vendors' coding agents (Codex, Claude Code, Kimi, GLM, DeepSeek, Qwen, Grok and more) in isolated git worktrees, with checks and cross-vendor review before merge.",
+  "author": {
+    "name": "kimmandoo",
+    "url": "https://github.com/kimmandoo"
+  },
+  "license": "Apache-2.0",
+  "keywords": [
+    "agents",
+    "orchestration",
+    "code-review",
+    "git-worktree"
+  ],
+  "skills": "./skills",
+  "interface": {
+    "displayName": "doljabi",
+    "shortDescription": "Run other coding agents as supervised workers."
+  },
+  "repository": "https://github.com/kimmandoo/doljabi"
+}
