@@ -9,6 +9,7 @@ from . import commands as c
 from .common import Fail
 from .store import Store
 from .supervisor import supervise
+from .watch import cmd_watch
 
 
 def seconds(s):
@@ -53,6 +54,8 @@ def main():
     s.add_argument("ids", nargs="*")
     s.add_argument("--all", action="store_true", help="wait for every task")
     s.add_argument("--timeout", type=seconds, default=540)
+    s = add("watch", cmd_watch, "live view for a person at a terminal; runs until Ctrl-C")
+    s.add_argument("--ascii", action="store_true", help="plain symbols, if your font lacks the usual ones")
     s = add("status", c.cmd_status, "list tasks")
     s.add_argument("--all", action="store_true", help="include merged and cleaned")
     add("show", c.cmd_show, "report, review, checks and diff stat", True)
@@ -66,7 +69,9 @@ def main():
     try:
         if os.environ.get("DOLJABI_WORKER"):
             raise Fail("workers cannot start or manage other agents")
-        print(json.dumps({"ok": True, **a.fn(Store(), a)}, ensure_ascii=False, indent=1))
+        out = a.fn(Store(), a)
+        if out is not None:  # watch prints for people, not JSON
+            print(json.dumps({"ok": True, **out}, ensure_ascii=False, indent=1))
     except (Fail, OSError) as e:
         print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False))
         sys.exit(1)
