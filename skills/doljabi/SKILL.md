@@ -33,6 +33,15 @@ not edit the same files or depend on an interface that is not committed yet.
 If a small edit is quicker to do yourself, do it. For dependent work, merge the
 first piece before you start the next: each worker branches from current HEAD.
 
+### API keys
+
+If `doctor` or `start` says an agent needs an API key, you cannot enter it for
+the user: tell them to run `$D key set NAME` in their own terminal (the input
+is hidden), then run `doctor` again. `$D key list` shows which keys are set and
+which agents use them, never the values. Do not ask the user to paste a key
+into the chat. If they do anyway, save it with
+`printf %s "$KEY" | $D key set NAME` and do not repeat it.
+
 ## 2. Dispatch
 
 Workers see nothing of this conversation. A spec needs the goal, the files the

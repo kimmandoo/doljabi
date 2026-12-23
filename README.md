@@ -74,8 +74,8 @@ The lead drives everything through one script, which prints JSON:
 | Agent | Connection | Needs |
 |---|---|---|
 | `codex` `claude` | Native | CLI login |
-| `glm` | Claude Code with the [Z.ai API](https://docs.z.ai/devpack/tool/claude) | `ZAI_API_KEY` |
-| `deepseek` | Claude Code with the [DeepSeek API](https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code) | `DEEPSEEK_API_KEY` |
+| `glm` | Claude Code with the [Z.ai API](https://docs.z.ai/devpack/tool/claude) | `ZAI_API_KEY` ([setup](#api-keys)) |
+| `deepseek` | Claude Code with the [DeepSeek API](https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code) | `DEEPSEEK_API_KEY` ([setup](#api-keys)) |
 | `kimi` `qwen` `dsh` `minimax` `grok` `gemini` `agy` `vibe` | ACP | CLI login |
 | `opencode` `cursor` `copilot` `cline` `kilo` `goose` `droid` `auggie` `qoder` `codebuddy` `kiro` `junie` `omp` | ACP | CLI login |
 | `zcode` | Command | CLI setup |
@@ -114,6 +114,28 @@ Optional, in `~/.config/doljabi/config.json`:
 | `<agent>.env` | Extra variables; `"$NAME"` copies one from your environment | none |
 
 On WSL, Windows builds under `/mnt/` are skipped because they cannot edit Linux files reliably.
+
+## API keys
+
+`glm` and `deepseek` need an API key. Other agents can use one instead of a login. Save a key once, in your own terminal (the input is hidden):
+
+```bash
+python3 skills/doljabi/scripts/doljabi.py key set ZAI_API_KEY
+python3 skills/doljabi/scripts/doljabi.py key list     # which keys are set, and which agents use them
+python3 skills/doljabi/scripts/doljabi.py key unset ZAI_API_KEY
+```
+
+Keys are stored in `~/.config/doljabi/env` (mode `0600`). An environment variable of the same name wins over the file. Each key is passed only to the agents that read it, and `key list` never prints values. You can also just `export ZAI_API_KEY=...`.
+
+| Variable | Used by |
+|---|---|
+| `ZAI_API_KEY` | `glm` (required), `zcode` |
+| `DEEPSEEK_API_KEY` | `deepseek` (required), `dsh` |
+| `CODEX_API_KEY` / `ANTHROPIC_API_KEY` | `codex` / `claude` |
+| `GEMINI_API_KEY` `XAI_API_KEY` `MISTRAL_API_KEY` `KIMI_API_KEY` `DASHSCOPE_API_KEY` `MINIMAX_API_KEY` | `gemini` `grok` `vibe` `kimi` `qwen` `minimax` |
+| `CURSOR_API_KEY` `COPILOT_GITHUB_TOKEN` `FACTORY_API_KEY` `JUNIE_API_KEY` | `cursor` `copilot` `droid` `junie` |
+
+If your agent says a key is missing, it will ask you to run the command above. Never paste a key into the chat. The optional variables come from each CLI's documentation and have not all been run; a CLI that wants its key another way still needs its own login.
 
 ## Security
 

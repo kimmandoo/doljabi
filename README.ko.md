@@ -74,8 +74,8 @@ flowchart LR
 | 에이전트 | 연결 방식 | 필요한 것 |
 |---|---|---|
 | `codex` `claude` | 전용 어댑터 | CLI 로그인 |
-| `glm` | Claude Code + [Z.ai API](https://docs.z.ai/devpack/tool/claude) | `ZAI_API_KEY` |
-| `deepseek` | Claude Code + [DeepSeek API](https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code) | `DEEPSEEK_API_KEY` |
+| `glm` | Claude Code + [Z.ai API](https://docs.z.ai/devpack/tool/claude) | `ZAI_API_KEY` ([설정](#api-키)) |
+| `deepseek` | Claude Code + [DeepSeek API](https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code) | `DEEPSEEK_API_KEY` ([설정](#api-키)) |
 | `kimi` `qwen` `dsh` `minimax` `grok` `gemini` `agy` `vibe` | ACP | CLI 로그인 |
 | `opencode` `cursor` `copilot` `cline` `kilo` `goose` `droid` `auggie` `qoder` `codebuddy` `kiro` `junie` `omp` | ACP | CLI 로그인 |
 | `zcode` | 명령 실행 | CLI 설정 |
@@ -114,6 +114,28 @@ flowchart LR
 | `<agent>.env` | 추가 환경 변수. `"$이름"`은 현재 환경에서 값을 가져옵니다 | 없음 |
 
 WSL에서는 `/mnt/` 아래의 Windows용 CLI를 건너뜁니다. Linux 파일을 안정적으로 편집하지 못하기 때문입니다.
+
+## API 키
+
+`glm`과 `deepseek`는 API 키가 필요합니다. 다른 에이전트도 로그인 대신 키를 쓸 수 있습니다. 키는 내 터미널에서 한 번만 저장하세요(입력은 화면에 보이지 않습니다).
+
+```bash
+python3 skills/doljabi/scripts/doljabi.py key set ZAI_API_KEY
+python3 skills/doljabi/scripts/doljabi.py key list     # 설정된 키와 그 키를 쓰는 에이전트
+python3 skills/doljabi/scripts/doljabi.py key unset ZAI_API_KEY
+```
+
+키는 `~/.config/doljabi/env`(권한 `0600`)에 저장됩니다. 같은 이름의 환경 변수가 있으면 파일보다 우선합니다. 각 키는 그 키를 읽는 에이전트에만 전달되고, `key list`는 값을 출력하지 않습니다. `export ZAI_API_KEY=...`로 설정해도 됩니다.
+
+| 변수 | 쓰는 에이전트 |
+|---|---|
+| `ZAI_API_KEY` | `glm`(필수), `zcode` |
+| `DEEPSEEK_API_KEY` | `deepseek`(필수), `dsh` |
+| `CODEX_API_KEY` / `ANTHROPIC_API_KEY` | `codex` / `claude` |
+| `GEMINI_API_KEY` `XAI_API_KEY` `MISTRAL_API_KEY` `KIMI_API_KEY` `DASHSCOPE_API_KEY` `MINIMAX_API_KEY` | `gemini` `grok` `vibe` `kimi` `qwen` `minimax` |
+| `CURSOR_API_KEY` `COPILOT_GITHUB_TOKEN` `FACTORY_API_KEY` `JUNIE_API_KEY` | `cursor` `copilot` `droid` `junie` |
+
+에이전트가 키가 없다고 하면 위 명령을 실행해 달라고 안내합니다. 키를 채팅에 붙여 넣지 마세요. 선택 변수는 각 CLI 문서를 따랐으며 모두 실행해 보지는 못했습니다. 키를 다른 방식으로 받는 CLI는 자체 로그인이 필요할 수 있습니다.
 
 ## 보안
 
