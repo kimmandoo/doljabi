@@ -35,12 +35,19 @@ first piece before you start the next: each worker branches from current HEAD.
 
 ### API keys
 
-If `doctor` or `start` says an agent needs an API key, you cannot enter it for
-the user: tell them to run `$D key set NAME` in their own terminal (the input
-is hidden), then run `doctor` again. `$D key list` shows which keys are set and
-which agents use them, never the values. Do not ask the user to paste a key
-into the chat. If they do anyway, save it with
-`printf %s "$KEY" | $D key set NAME` and do not repeat it.
+If `doctor` or `start` says an agent needs an API key, run `$D key web NAME`.
+It prints a one-time `http://127.0.0.1:...` URL; give it to the user, who opens
+it in a browser and types the key there. The key never enters this chat. The
+form closes after one save or 10 minutes. Then run `$D key list` to confirm
+and `doctor` again.
+
+Never ask the user to paste a key into the chat. If they do anyway, save it
+with `printf %s "$KEY" | $D key set NAME`, do not repeat it, and tell them it
+stays in the history. `$D key set NAME` in the user's own terminal also works
+(hidden input); print it with `$D` expanded to the real absolute path.
+
+`$D key list` shows which keys are set and which agents use them, never the
+values. `$D key unset NAME` removes one.
 
 ## 2. Dispatch
 

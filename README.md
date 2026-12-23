@@ -117,12 +117,17 @@ On WSL, Windows builds under `/mnt/` are skipped because they cannot edit Linux 
 
 ## API keys
 
-`glm` and `deepseek` need an API key. Other agents can use one instead of a login. Save a key once, in your own terminal (the input is hidden):
+`glm` and `deepseek` need an API key. Other agents can use one instead of a login. You don't need a clone of this repo: set a key from inside your agent session.
+
+> Use doljabi to set my ZAI_API_KEY.
+
+The agent runs `key web`, which prints a one-time local URL (`http://127.0.0.1:...`). Open it in your browser and type the key there. The key never enters the chat. The form accepts one save and closes after 10 minutes. The commands behind it are:
 
 ```bash
-python3 skills/doljabi/scripts/doljabi.py key set ZAI_API_KEY
-python3 skills/doljabi/scripts/doljabi.py key list     # which keys are set, and which agents use them
-python3 skills/doljabi/scripts/doljabi.py key unset ZAI_API_KEY
+doljabi.py key web ZAI_API_KEY    # local browser form; the key stays out of the chat
+doljabi.py key set ZAI_API_KEY    # hidden prompt in a terminal
+doljabi.py key list     # which keys are set, and which agents use them
+doljabi.py key unset ZAI_API_KEY
 ```
 
 Keys are stored in `~/.config/doljabi/env` (mode `0600`). An environment variable of the same name wins over the file. Each key is passed only to the agents that read it, and `key list` never prints values. You can also just `export ZAI_API_KEY=...`.
@@ -135,7 +140,7 @@ Keys are stored in `~/.config/doljabi/env` (mode `0600`). An environment variabl
 | `GEMINI_API_KEY` `XAI_API_KEY` `MISTRAL_API_KEY` `KIMI_API_KEY` `DASHSCOPE_API_KEY` `MINIMAX_API_KEY` | `gemini` `grok` `vibe` `kimi` `qwen` `minimax` |
 | `CURSOR_API_KEY` `COPILOT_GITHUB_TOKEN` `FACTORY_API_KEY` `JUNIE_API_KEY` | `cursor` `copilot` `droid` `junie` |
 
-If your agent says a key is missing, it will ask you to run the command above. Never paste a key into the chat. The optional variables come from each CLI's documentation and have not all been run; a CLI that wants its key another way still needs its own login.
+If your agent says a key is missing, it will offer both ways above. The optional variables come from each CLI's documentation and have not all been run; a CLI that wants its key another way still needs its own login.
 
 ## Security
 

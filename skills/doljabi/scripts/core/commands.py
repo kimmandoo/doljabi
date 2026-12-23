@@ -139,6 +139,23 @@ def cmd_key(st, a):
     if a.action == "unset":
         unset_key(a.name)
         return {"removed": a.name}
+    if a.action == "web":
+        p = subprocess.Popen(
+            [sys.executable, os.path.abspath(sys.argv[0]), "_keyserver", a.name],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            text=True,
+        )
+        line = p.stdout.readline()
+        if not line:
+            raise Fail("could not start the local key form")
+        return {
+            "url": json.loads(line)["url"],
+            "next": "tell the user to open this URL in a browser and enter the key there (valid 10 minutes), "
+            "then run key list to confirm",
+        }
     if sys.stdin.isatty():
         value = getpass.getpass(f"{a.name} (input is hidden): ").strip()
     else:

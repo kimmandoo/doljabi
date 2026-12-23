@@ -309,6 +309,24 @@ class Case(unittest.TestCase):
         self.assertIn("glm", self.cli("doctor")["unavailable"])
         self.cli("key", "set", "bad name", text="x", ok=False)
 
+    def test_key_web_form_saves_without_the_chat(self):
+        import urllib.error
+        import urllib.request
+
+        self.env = {k: v for k, v in self.env.items() if k != "ZAI_API_KEY"}
+        r = self.cli("key", "web", "ZAI_API_KEY")
+        url = r["url"]
+        self.assertTrue(url.startswith("http://127.0.0.1:"))
+        bad = url.rsplit("/", 1)[0] + "/wrong"
+        with self.assertRaises(urllib.error.HTTPError):
+            urllib.request.urlopen(bad, data=b"value=nope")
+        self.assertIn(b"password", urllib.request.urlopen(url).read())
+        urllib.request.urlopen(url, data=b"value=web-secret")
+        listed = self.cli("key", "list")
+        self.assertEqual(listed["keys"]["ZAI_API_KEY"]["set"], "key file")
+        self.assertNotIn("web-secret", json.dumps(listed))
+        self.assertIn("web-secret", Path(listed["file"]).read_text())
+
     def test_wait_wakes_promptly_and_cap_is_configurable(self):
         self.config(max_workers=4)
         hung = [

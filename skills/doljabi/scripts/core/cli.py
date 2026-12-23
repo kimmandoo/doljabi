@@ -21,6 +21,10 @@ def seconds(s):
 def main():
     if sys.argv[1:2] == ["_supervise"]:
         return supervise(sys.argv[2])
+    if sys.argv[1:2] == ["_keyserver"]:
+        from .keyserver import serve
+
+        return serve(sys.argv[2])
     p = argparse.ArgumentParser(prog="doljabi", description="Run other coding agents as supervised workers.")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -32,8 +36,8 @@ def main():
         return s
 
     s = add("key", c.cmd_key, "save, list or remove API keys (values are never printed)")
-    s.add_argument("action", choices=["set", "list", "unset"])
-    s.add_argument("name", nargs="?", help="variable name, such as ZAI_API_KEY; set reads the value hidden or from stdin")
+    s.add_argument("action", choices=["set", "web", "list", "unset"])
+    s.add_argument("name", nargs="?", help="variable name, such as ZAI_API_KEY; set reads the value hidden or from stdin; web opens a local form in the browser")
     add("doctor", c.cmd_doctor, "show which agents can be used")
     add("probe", c.cmd_probe, "open a session with an agent and list its models").add_argument("agent")
     s = add("start", c.cmd_start, "start a worker in a new worktree")

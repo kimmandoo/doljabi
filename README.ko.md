@@ -117,12 +117,17 @@ WSL에서는 `/mnt/` 아래의 Windows용 CLI를 건너뜁니다. Linux 파일�
 
 ## API 키
 
-`glm`과 `deepseek`는 API 키가 필요합니다. 다른 에이전트도 로그인 대신 키를 쓸 수 있습니다. 키는 내 터미널에서 한 번만 저장하세요(입력은 화면에 보이지 않습니다).
+`glm`과 `deepseek`는 API 키가 필요합니다. 다른 에이전트도 로그인 대신 키를 쓸 수 있습니다. 저장소를 클론할 필요 없이, 에이전트 세션 안에서 설정할 수 있습니다.
+
+> doljabi로 ZAI_API_KEY 설정해줘.
+
+에이전트가 `key web`을 실행하면 일회용 로컬 URL(`http://127.0.0.1:...`)을 알려 줍니다. 브라우저로 열어 거기에 키를 입력하세요. 키가 채팅에 들어가지 않습니다. 폼은 한 번 저장하면 닫히고, 10분 뒤에도 닫힙니다. 내부적으로 쓰는 명령은 다음과 같습니다.
 
 ```bash
-python3 skills/doljabi/scripts/doljabi.py key set ZAI_API_KEY
-python3 skills/doljabi/scripts/doljabi.py key list     # 설정된 키와 그 키를 쓰는 에이전트
-python3 skills/doljabi/scripts/doljabi.py key unset ZAI_API_KEY
+doljabi.py key web ZAI_API_KEY    # 로컬 브라우저 폼, 키가 채팅에 남지 않음
+doljabi.py key set ZAI_API_KEY    # 터미널의 숨김 입력
+doljabi.py key list     # 설정된 키와 그 키를 쓰는 에이전트
+doljabi.py key unset ZAI_API_KEY
 ```
 
 키는 `~/.config/doljabi/env`(권한 `0600`)에 저장됩니다. 같은 이름의 환경 변수가 있으면 파일보다 우선합니다. 각 키는 그 키를 읽는 에이전트에만 전달되고, `key list`는 값을 출력하지 않습니다. `export ZAI_API_KEY=...`로 설정해도 됩니다.
@@ -135,7 +140,7 @@ python3 skills/doljabi/scripts/doljabi.py key unset ZAI_API_KEY
 | `GEMINI_API_KEY` `XAI_API_KEY` `MISTRAL_API_KEY` `KIMI_API_KEY` `DASHSCOPE_API_KEY` `MINIMAX_API_KEY` | `gemini` `grok` `vibe` `kimi` `qwen` `minimax` |
 | `CURSOR_API_KEY` `COPILOT_GITHUB_TOKEN` `FACTORY_API_KEY` `JUNIE_API_KEY` | `cursor` `copilot` `droid` `junie` |
 
-에이전트가 키가 없다고 하면 위 명령을 실행해 달라고 안내합니다. 키를 채팅에 붙여 넣지 마세요. 선택 변수는 각 CLI 문서를 따랐으며 모두 실행해 보지는 못했습니다. 키를 다른 방식으로 받는 CLI는 자체 로그인이 필요할 수 있습니다.
+에이전트가 키가 없다고 하면 위 두 방법을 안내합니다. 선택 변수는 각 CLI 문서를 따랐으며 모두 실행해 보지는 못했습니다. 키를 다른 방식으로 받는 CLI는 자체 로그인이 필요할 수 있습니다.
 
 ## 보안
 
