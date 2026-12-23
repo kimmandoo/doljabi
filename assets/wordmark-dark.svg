@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 281 72" width="562" height="144" role="img" aria-label="doljabi">
+  <g transform="translate(-4 5)">
+  <path d="M47 14H23a8 8 0 0 0-8 8v20a8 8 0 0 0 8 8h24" fill="none" stroke="#F7F3EA" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="40" cy="32" r="8.5" fill="#F0533F"/>
+  </g>
+  <g transform="translate(80 0)">
+  <path d="M0 37a13 13 0 1 0 26 0a13 13 0 1 0 -26 0M26 14V50M40 37a13 13 0 1 0 26 0a13 13 0 1 0 -26 0M80 14V50M99 24V55a8 8 0 0 1-8 8M113 37a13 13 0 1 0 26 0a13 13 0 1 0 -26 0M139 24V50M153 14V50M153 37a13 13 0 1 0 26 0a13 13 0 1 0 -26 0M193 24V50" fill="none" stroke="#F7F3EA" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="99" cy="13" r="4.6" fill="#F7F3EA"/>
+  <circle cx="193" cy="13" r="4.6" fill="#F0533F"/>
+  </g>
+</svg>
