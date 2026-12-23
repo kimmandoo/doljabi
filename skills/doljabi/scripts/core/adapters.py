@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 from .common import Fail
-from .config import codex_models, spec_of
+from .config import codex_models, secret, spec_of
 from .prompts import VERDICT_FORMAT, VERDICT_SCHEMA
 
 MAX_ARG = 120_000  # bytes; Linux limits one argument to 128 KiB
@@ -52,7 +52,10 @@ def child_env(t=None, state=None):
         drop += ("ANTHROPIC_", "CLAUDE_")
     env = {k: v for k, v in os.environ.items() if not k.startswith(drop)}
     for k, v in spec.get("env", {}).items():
-        env[k] = os.environ.get(v[1:], "") if v.startswith("$") else v
+        env[k] = secret(v[1:]) if v.startswith("$") else v
+    for k in spec.get("keys", []):
+        if secret(k):
+            env.setdefault(k, secret(k))
     if spec.get("private_home"):
         env["CLAUDE_CONFIG_DIR"] = str(Path(state) / f"home-{t['agent']}")
     env["DOLJABI_WORKER"] = "1"

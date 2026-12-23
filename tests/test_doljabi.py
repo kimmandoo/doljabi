@@ -290,6 +290,25 @@ class Case(unittest.TestCase):
         self.assertNotIn("secret", json.dumps(env))
         self.assertIn("home-glm", env["CLAUDE_CONFIG_DIR"])
 
+    def test_saved_key_feeds_the_agent_and_is_never_printed(self):
+        env = {k: v for k, v in self.env.items() if k != "ZAI_API_KEY"}
+        self.env = env
+        self.assertIn("key set ZAI_API_KEY", self.cli("doctor")["unavailable"]["glm"])
+        self.assertIn("API key", self.cli("start", "-", "--agent", "glm", "--title", "T", text="x", ok=False)["error"])
+        r = self.cli("key", "set", "ZAI_API_KEY", text="zk-secret\n")
+        self.assertNotIn("zk-secret", json.dumps(r))
+        path = Path(r["file"])
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertIn("glm", self.cli("doctor")["ready"])
+        listed = self.cli("key", "list")
+        self.assertNotIn("zk-secret", json.dumps(listed))
+        self.assertEqual(listed["keys"]["ZAI_API_KEY"]["set"], "key file")
+        self.work("WRITE b one", agent="glm")
+        self.assertEqual(self.calls()[-1]["env"]["ANTHROPIC_AUTH_TOKEN"], "zk-secret")
+        self.cli("key", "unset", "ZAI_API_KEY")
+        self.assertIn("glm", self.cli("doctor")["unavailable"])
+        self.cli("key", "set", "bad name", text="x", ok=False)
+
     def test_wait_wakes_promptly_and_cap_is_configurable(self):
         self.config(max_workers=4)
         hung = [

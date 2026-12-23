@@ -31,6 +31,9 @@ def main():
             s.add_argument("id")
         return s
 
+    s = add("key", c.cmd_key, "save, list or remove API keys (values are never printed)")
+    s.add_argument("action", choices=["set", "list", "unset"])
+    s.add_argument("name", nargs="?", help="variable name, such as ZAI_API_KEY; set reads the value hidden or from stdin")
     add("doctor", c.cmd_doctor, "show which agents can be used")
     add("probe", c.cmd_probe, "open a session with an agent and list its models").add_argument("agent")
     s = add("start", c.cmd_start, "start a worker in a new worktree")
@@ -66,7 +69,7 @@ def main():
     try:
         if os.environ.get("DOLJABI_WORKER"):
             raise Fail("workers cannot start or manage other agents")
-        print(json.dumps({"ok": True, **a.fn(Store(), a)}, ensure_ascii=False, indent=1))
+        print(json.dumps({"ok": True, **a.fn(None if a.cmd == "key" else Store(), a)}, ensure_ascii=False, indent=1))
     except (Fail, OSError) as e:
         print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False))
         sys.exit(1)

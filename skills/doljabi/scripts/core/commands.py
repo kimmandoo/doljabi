@@ -2,6 +2,7 @@
 
 import contextlib
 import fcntl
+import getpass
 import json
 import os
 import shutil
@@ -14,7 +15,20 @@ from pathlib import Path
 
 from .adapters import ACP_CLIENT, can_guard, child_env, guard
 from .common import GIT_NO_HOOKS, Fail, git
-from .config import codex_models, find_bin, max_workers, missing_env, need_agent, registry, reviewers
+from .config import (
+    codex_models,
+    find_bin,
+    key_file,
+    key_names,
+    max_workers,
+    missing_env,
+    need_agent,
+    registry,
+    reviewers,
+    saved_keys,
+    set_key,
+    unset_key,
+)
 from .prompts import READ_RULES, REVIEW_RULES, WORK_RULES
 from .store import alive, new_task, read_task, save
 from .supervisor import launch
@@ -81,7 +95,9 @@ def cmd_doctor(st, a):
         b, lack = find_bin(agent, spec), missing_env(spec)
         if not b or lack:
             unavailable[agent] = (
-                f"set {', '.join(lack)}" if b else spec.get("npm") or f"{spec['command'][0]} not on PATH"
+                f"needs an API key: user runs `doljabi.py key set {lack[0]}` in a terminal"
+                if b
+                else spec.get("npm") or f"{spec['command'][0]} not on PATH"
             )
             continue
         ready[agent] = {
@@ -100,6 +116,35 @@ def cmd_doctor(st, a):
         "state": str(st.root),
         "next": "probe AGENT opens a session and lists its models",
     }
+
+
+def cmd_key(st, a):
+    """Manage API keys. Values are never printed."""
+    if a.action == "list":
+        used = {}
+        for agent, spec in registry().items():
+            required, optional = key_names(spec)
+            for n in required + optional:
+                used.setdefault(n, {"agents": [], "required": False})["agents"].append(agent)
+                used[n]["required"] |= n in required
+        saved = saved_keys()
+        names = sorted(set(used) | set(saved))
+        keys = {}
+        for n in names:
+            where = "environment" if os.environ.get(n) else "key file" if n in saved else None
+            keys[n] = {"set": where or False, **used.get(n, {"agents": []})}
+        return {"keys": keys, "file": str(key_file())}
+    if not a.name:
+        raise Fail(f"key {a.action} needs a NAME, for example ZAI_API_KEY")
+    if a.action == "unset":
+        unset_key(a.name)
+        return {"removed": a.name}
+    if sys.stdin.isatty():
+        value = getpass.getpass(f"{a.name} (input is hidden): ").strip()
+    else:
+        value = sys.stdin.read().strip()
+    set_key(a.name, value)
+    return {"saved": a.name, "file": str(key_file()), "next": "run doctor to see which agents are ready"}
 
 
 def cmd_probe(st, a):

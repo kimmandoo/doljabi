@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 from pathlib import Path
 
 from .agents import AGENTS
@@ -74,9 +75,62 @@ def find_bin(agent, spec):
     return None
 
 
+def key_file():
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "doljabi/env"
+
+
+def saved_keys():
+    """NAME=value lines of the key file; the values never leave this process except into the agent that needs them."""
+    try:
+        lines = key_file().read_text().splitlines()
+    except OSError:
+        return {}
+    out = {}
+    for line in lines:
+        name, eq, value = line.strip().partition("=")
+        if eq and not name.startswith("#"):
+            out[name.strip()] = value.strip().strip("\"'")
+    return out
+
+
+def secret(name):
+    """The environment wins over the key file."""
+    return os.environ.get(name) or saved_keys().get(name, "")
+
+
+def write_keys(keys):
+    path = key_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".env.")  # mkstemp creates it as 0600
+    with os.fdopen(fd, "w") as f:
+        f.write("".join(f"{k}={v}\n" for k, v in sorted(keys.items())))
+    os.replace(tmp, path)
+
+
+def set_key(name, value):
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+        raise Fail(f"{name} is not a valid environment variable name")
+    if not value or "\n" in value:
+        raise Fail("the key is empty or has more than one line")
+    write_keys({**saved_keys(), name: value})
+
+
+def unset_key(name):
+    keys = saved_keys()
+    if name not in keys:
+        raise Fail(f"{name} is not in {key_file()}")
+    del keys[name]
+    write_keys(keys)
+
+
+def key_names(spec):
+    """(required, optional) variable names an agent reads its API key from."""
+    required = [v[1:] for v in spec.get("env", {}).values() if v.startswith("$")]
+    return required, [n for n in spec.get("keys", []) if n not in required]
+
+
 def missing_env(spec):
-    names = [v[1:] for v in spec.get("env", {}).values() if v.startswith("$")]
-    return [n for n in names if not os.environ.get(n)]
+    return [n for n in key_names(spec)[0] if not secret(n)]
 
 
 def need_agent(agent):
@@ -86,7 +140,8 @@ def need_agent(agent):
         hint = f"npm install -g {spec['npm']}" if spec.get("npm") else "install its official CLI"
         raise Fail(f'{agent} CLI ({spec["command"][0]}) not found; {hint}, or set "bin" for it in the config')
     if missing_env(spec):
-        raise Fail(f"{agent} needs these environment variables: {', '.join(missing_env(spec))}")
+        names = ", ".join(missing_env(spec))
+        raise Fail(f"{agent} needs an API key: {names}. Ask the user to run `doljabi.py key set NAME` in their own terminal")
     return spec, b
 
 
