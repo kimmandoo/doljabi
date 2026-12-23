@@ -1,0 +1,331 @@
+"""Exercises the real CLI end to end with fake agent binaries."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+CLI = Path(__file__).resolve().parents[1] / "skills/doljabi/scripts/doljabi.py"
+FAKES = Path(__file__).resolve().parent / "fakes"
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.repo = root / "repo"
+        self.repo.mkdir()
+        for name, fake in (("codex", "native.py"), ("claude", "native.py"), ("acp", "acp.py")):
+            shutil.copy(FAKES / fake, root / name)
+        self.log = root / "log"
+        self.env = {
+            **os.environ,
+            "XDG_STATE_HOME": str(root / "state"),
+            "XDG_CONFIG_HOME": str(root / "cfg"),
+            "DOLJABI_CODEX_BIN": str(root / "codex"),
+            "DOLJABI_CLAUDE_BIN": str(root / "claude"),
+            "DOLJABI_KIMI_BIN": str(root / "acp"),
+            "DOLJABI_OPENCODE_BIN": str(root / "acp"),
+            "DOLJABI_GROK_BIN": str(root / "acp"),
+            "DOLJABI_GLM_BIN": str(root / "claude"),
+            "FAKE_LOG": str(self.log),
+            "CLI": str(CLI),
+            "ANTIGRAVITY_X": "secret",
+        }
+        self.env.pop("DOLJABI_WORKER", None)
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.email", "t@example.com")
+        self.git("config", "user.name", "t")
+        (self.repo / "a").write_text("base\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "base")
+
+    def git(self, *a):
+        return subprocess.run(["git", *a], cwd=self.repo, check=True, capture_output=True, text=True).stdout.strip()
+
+    def cli(self, *a, text=None, ok=True, **env):
+        r = subprocess.run(
+            [sys.executable, str(CLI), *a],
+            cwd=self.repo,
+            env={**self.env, **env},
+            input=text,
+            capture_output=True,
+            text=True,
+            timeout=40,
+        )
+        self.assertEqual(r.returncode == 0, ok, r.stdout + r.stderr)
+        return json.loads(r.stdout)
+
+    def work(self, text, *extra, agent="codex"):
+        tid = self.cli("start", "-", "--agent", agent, "--title", "T", *extra, text=text)["started"]["id"]
+        self.cli("wait", tid, "--timeout", "20")
+        return tid, self.cli("show", tid)
+
+    def review(self, tid):
+        rid = self.cli("review", tid)["started"]["id"]
+        self.cli("wait", rid, "--timeout", "20")
+        return self.cli("show", rid)
+
+    def calls(self):
+        return [json.loads(x) for x in self.log.read_text().splitlines()]
+
+    def test_full_loop(self):
+        tid, s = self.work("WRITE b one", "--verify", "touch junk; grep one b")
+        self.assertEqual((s["status"], s["verify"]["exit"], s["uncommitted"]), ("done", 0, ""))
+        self.assertFalse((self.repo / "b").exists())
+        self.assertIn("no passing review", self.cli("merge", tid, ok=False)["error"])
+        self.assertEqual(self.review(tid)["verdict"], "PASS")
+        self.assertEqual([c["name"] for c in self.calls()], ["codex", "claude"])
+        self.assertFalse(any(c["leak"] for c in self.calls()))
+        self.cli("merge", tid)
+        self.assertEqual((self.repo / "b").read_text(), "one\n")
+        self.assertFalse((self.repo / "junk").exists())
+        self.cli("clean", tid)
+        self.assertEqual(self.git("branch", "--list", "doljabi/*"), "")
+
+    def test_review_is_bound_to_commit_and_send_resumes(self):
+        tid, _ = self.work("WRITE b one", agent="claude")
+        self.review(tid)
+        self.cli("send", tid, "-", text="WRITE b two")
+        self.cli("wait", tid)
+        self.assertIn("--resume", self.calls()[-1]["argv"])
+        self.assertIn("no passing review", self.cli("merge", tid, ok=False)["error"])
+
+    def test_major_finding_overrides_pass(self):
+        tid, _ = self.work("WRITE b BADWORK")
+        self.assertEqual(self.review(tid)["verdict"], "NEEDS_FIX")
+        self.cli("merge", tid, ok=False)
+
+    def test_verify_failure_blocks_review_and_merge(self):
+        tid, s = self.work("WRITE b one", "--verify", "echo why; exit 3")
+        self.assertEqual((s["status"], s["verify"]["exit"]), ("verify_failed", 3))
+        self.assertIn("why", s["verify"]["tail"])
+        self.cli("review", tid, ok=False)
+        self.cli("merge", tid, "--skip-review", ok=False)
+
+    def test_agent_failure_and_retry(self):
+        tid, s = self.work("BOOM")
+        self.assertEqual(s["status"], "failed")
+        self.assertIn("boom", s["error"])
+        self.cli("send", tid, "-", text="WRITE b ok")
+        self.assertEqual(self.cli("wait", tid)["finished"][0]["status"], "done")
+
+    def test_stop_kills_descendants_and_keeps_work(self):
+        tid = self.cli("start", "-", "--agent", "codex", "--title", "T", text="WRITE b x HANG")["started"]["id"]
+        wt = Path(self.cli("show", tid)["worktree"])
+        end = time.time() + 10
+        while not (wt / "b").exists() and time.time() < end:
+            time.sleep(0.05)
+        time.sleep(0.3)
+        self.assertEqual(self.cli("stop", tid)["status"], "stopped")
+        for p in Path("/proc").glob("[0-9]*"):
+            try:
+                if (p / "cwd").resolve() == wt and b"987" in (p / "cmdline").read_bytes():
+                    self.fail("descendant survived")
+            except OSError:
+                pass
+        self.assertIn("unmerged work", self.cli("clean", tid, ok=False)["error"])
+        self.assertTrue((wt / "b").exists())
+        self.cli("clean", tid, "--discard")
+        self.assertFalse(wt.exists())
+
+    def test_timeout(self):
+        _, s = self.work("HANG", "--timeout", "1")
+        self.assertEqual(s["status"], "timeout")
+
+    def test_dead_supervisor_is_lost(self):
+        tid = self.cli("start", "-", "--agent", "codex", "--title", "T", text="HANG")["started"]["id"]
+        rec = Path(self.cli("show", tid)["logs"]) / "task.json"
+        end = time.time() + 10
+        while "pid" not in json.loads(rec.read_text()) and time.time() < end:
+            time.sleep(0.05)
+        while not self.log.exists() and time.time() < end:
+            time.sleep(0.05)
+        os.kill(json.loads(rec.read_text())["pid"], 9)
+        self.assertEqual(self.cli("wait", tid)["finished"][0]["status"], "lost")
+        end = time.time() + 5
+        while (r := subprocess.run(["pgrep", "-f", f"{self.tmp.name}/codex"])).returncode == 0 and time.time() < end:
+            time.sleep(0.1)
+        self.assertEqual(r.returncode, 1, "agent outlived its supervisor")
+
+    def test_missing_git_identity_fails_before_work(self):
+        self.git("config", "--unset", "user.email")
+        self.git("config", "user.useConfigOnly", "true")
+        r = self.cli(
+            "start",
+            "-",
+            "--agent",
+            "codex",
+            "--title",
+            "T",
+            text="x",
+            ok=False,
+            HOME=self.tmp.name,
+            GIT_CONFIG_NOSYSTEM="1",
+        )
+        self.assertIn("identity", r["error"])
+        self.assertFalse(self.log.exists())
+
+    def test_parallel_cap_and_conflict(self):
+        ids = [
+            self.cli("start", "-", "--agent", "codex", "--title", "T", text=f"WRITE a v{i}")["started"]["id"]
+            for i in range(2)
+        ]
+        self.assertEqual(len(self.cli("wait", *ids, "--all")["finished"]), 2)
+        self.cli("merge", ids[0], "--skip-review")
+        head = self.git("rev-parse", "HEAD")
+        self.assertIn("Conflicts: a", self.cli("merge", ids[1], "--skip-review", ok=False)["error"])
+        self.assertEqual((self.git("rev-parse", "HEAD"), self.git("status", "--porcelain")), (head, ""))
+        hung = [
+            self.cli("start", "-", "--agent", "codex", "--title", "T", text="HANG")["started"]["id"] for _ in range(3)
+        ]
+        self.assertIn(
+            "already running", self.cli("start", "-", "--agent", "codex", "--title", "T", text="x", ok=False)["error"]
+        )
+        for h in hung:
+            self.cli("stop", h)
+
+    def test_review_never_discards_manual_edits(self):
+        tid, s = self.work("WRITE b one")
+        edited = Path(s["worktree"]) / "b"
+        edited.write_text("mine\n")
+        self.assertIn("changed since", self.cli("review", tid, ok=False)["error"])
+        self.assertEqual(edited.read_text(), "mine\n")
+
+    def test_large_multibyte_diff_fits_one_argument(self):
+        self.config(argv={"type": "exec", "command": ["sh", "-c", 'echo "$1"', "x", "{prompt}"]})
+        tid, _ = self.work("WRITE b " + "가" * 45_000)
+        rid = self.cli("review", tid, "--agent", "argv")["started"]["id"]
+        self.cli("wait", rid)
+        s = self.cli("show", rid)
+        self.assertIn("no valid verdict", s["error"])
+        path = Path(s["report"].split()[1])
+        self.assertIn("independent, read-only code reviewer", path.read_text())
+
+    def test_dirty_checkout_blocks_merge(self):
+        tid, _ = self.work("WRITE b one")
+        (self.repo / "a").write_text("mine\n")
+        self.assertIn("uncommitted", self.cli("merge", tid, "--skip-review", ok=False)["error"])
+        self.assertEqual((self.repo / "a").read_text(), "mine\n")
+
+    def test_workers_cannot_nest_and_read_only_flags(self):
+        _, s = self.work("NEST")
+        self.assertIn("cannot start", s["report"])
+        self.work("q", "--read-only")
+        self.assertIn("read-only", self.calls()[-1]["argv"])
+        self.work("q", "--read-only", agent="claude")
+        self.assertNotIn("Edit", " ".join(self.calls()[-1]["argv"]))
+
+    def config(self, **data):
+        d = Path(self.tmp.name) / "cfg/doljabi"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "config.json").write_text(json.dumps(data))
+
+    def test_acp_worker_review_and_resume(self):
+        tid, s = self.work("WRITE b one SHELL OUTSIDE", "--model", "m2", agent="kimi")
+        self.assertEqual(s["status"], "done", s)
+        self.assertIn('"allowed": false, "kind": "execute"', (Path(s["logs"]) / "events-1.jsonl").read_text())
+        self.assertIn("outside=False", s["report"])
+        self.assertEqual(self.review(tid)["verdict"], "PASS")
+        self.assertEqual(self.calls()[-1]["name"], "codex")
+        self.cli("send", tid, "-", text="WRITE b two")
+        self.cli("wait", tid)
+        s = self.cli("show", tid)
+        self.assertEqual((s["status"], s["report"]), ("done", "final report"))
+        first, last = self.calls()[0]["calls"], self.calls()[-1]["calls"]
+        self.assertIn(["session/set_config_option", {"sessionId": "s1", "configId": "model", "value": "m2"}], first)
+        self.assertIn("session/load", [c[0] for c in last])
+        self.assertFalse(any(c["leak"] for c in self.calls()))
+
+    def test_acp_reviewer_fenced_verdict_and_unknown_vendor(self):
+        tid, _ = self.work("WRITE b one")
+        r = self.cli("review", tid, "--agent", "opencode")
+        self.assertIn("unknown", r["cross_vendor"])
+        self.cli("wait", r["started"]["id"])
+        self.cli("merge", tid)
+
+    def test_reviewer_cannot_change_worktree(self):
+        for guard in (True, False):
+            self.config(kimi={"guard": guard})
+            tid, _ = self.work("WRITE b TAMPER")
+            rid = self.cli("review", tid, "--agent", "kimi")["started"]["id"]
+            self.cli("wait", rid)
+            s = self.cli("show", rid)
+            self.assertFalse((Path(s["worktree"]) / "evil").exists())
+            if not guard:
+                self.assertIn("changed the worktree", s["error"])
+
+    @unittest.skipUnless(
+        subprocess.run("bwrap --dev-bind / / true", shell=True, capture_output=True).returncode == 0, "no bwrap"
+    )
+    def test_guard_protects_main_checkout(self):
+        _, s = self.work(f"ESCAPE {self.repo}/a", agent="kimi")
+        self.assertIn("blocked", (Path(s["logs"]) / "events-1.jsonl").read_text())
+        self.assertEqual((self.repo / "a").read_text(), "base\n")
+
+    def test_acp_errors(self):
+        _, s = self.work("x", "--model", "nope", agent="kimi")
+        self.assertIn("Available: m1, m2", s["error"])
+        _, s = self.work("REFUSE", agent="kimi")
+        self.assertIn("refusal", s["error"])
+        self.assertIn("Sign in", self.cli("probe", "kimi", ok=False, NOAUTH="1")["error"])
+        self.assertEqual(self.cli("probe", "grok", NOAUTH="1")["models"], ["m1", "m2"])
+
+    def test_claude_compatible_vendor_is_isolated(self):
+        self.assertIn(
+            "ZAI_API_KEY", self.cli("start", "-", "--agent", "glm", "--title", "T", text="x", ok=False)["error"]
+        )
+        self.env.update(ZAI_API_KEY="zk", ANTHROPIC_API_KEY="anthropic-secret", CLAUDE_CODE_OAUTH_TOKEN="oauth-secret")
+        self.work("WRITE b one", agent="glm")
+        env = self.calls()[-1]["env"]
+        self.assertEqual(
+            (env["ANTHROPIC_AUTH_TOKEN"], env["ANTHROPIC_BASE_URL"]), ("zk", "https://api.z.ai/api/anthropic")
+        )
+        self.assertNotIn("secret", json.dumps(env))
+        self.assertIn("home-glm", env["CLAUDE_CONFIG_DIR"])
+
+    def test_wait_wakes_promptly_and_cap_is_configurable(self):
+        self.config(max_workers=4)
+        hung = [
+            self.cli("start", "-", "--agent", "codex", "--title", "T", text="HANG")["started"]["id"] for _ in range(4)
+        ]
+        w = subprocess.Popen(
+            [sys.executable, str(CLI), "wait", *hung], cwd=self.repo, env=self.env, stdout=subprocess.PIPE, text=True
+        )
+        time.sleep(0.5)
+        self.assertIsNone(w.poll())
+        self.cli("stop", hung[2])
+        out = json.loads(w.communicate(timeout=5)[0])
+        self.assertEqual(([t["id"] for t in out["finished"]], len(out["running"])), ([hung[2]], 3))
+        t0 = time.time()
+        self.assertEqual(self.cli("wait", hung[0], "--timeout", "1")["running"], [hung[0]])
+        self.assertLess(time.time() - t0, 3)
+        for h in hung:
+            self.cli("stop", h)
+
+    def test_agent_ignoring_sigterm_is_killed(self):
+        self.config(stubborn={"type": "exec", "command": ["sh", "-c", "trap '' TERM; while :; do sleep 0.2; done"]})
+        _, s = self.work("x", "--timeout", "1", agent="stubborn")
+        self.assertEqual(s["status"], "timeout")
+
+    def test_custom_exec_agent(self):
+        self.config(
+            mine={"type": "exec", "command": ["sh", "-c", 'echo "$1" > b; echo did it', "x", "{prompt}"]},
+            reviewers=["kimi"],
+        )
+        tid, s = self.work("hello", agent="mine")
+        self.assertEqual((s["status"], s["report"]), ("done", "did it"), s)
+        self.assertEqual(self.cli("review", tid)["started"]["agent"], "kimi")
+        self.assertIn(
+            "unknown agent", self.cli("start", "-", "--agent", "zzz", "--title", "T", text="x", ok=False)["error"]
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
