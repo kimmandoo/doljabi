@@ -64,10 +64,13 @@ flowchart LR
 | `start SPEC --agent A --title T --verify CMD` | 새 worktree에서 워커 시작 |
 | `start SPEC --agent A --title T --read-only` | 코드를 바꾸지 않고 질문하기 |
 | `wait` | 작업이 끝날 때까지 대기 |
+| `watch` | 다른 터미널에서 진행 상황을 실시간으로 보기 |
 | `show ID` / `diff ID` / `status` | 결과 확인 |
 | `review ID` | 다른 회사의 에이전트에게 판정받기 |
 | `send ID MESSAGE` | 워커의 세션을 이어서 수정 요청 |
 | `merge ID` / `clean ID` / `stop ID` | 병합, 정리, 중단 |
+
+워커가 일하는 모습을 보려면 같은 저장소에서 터미널을 하나 더 열고 `python3 <스킬 폴더>/scripts/doljabi.py watch`를 실행하세요. 정확한 명령은 지휘 에이전트가 알려 줍니다. 화면을 닫아도 워커는 멈추지 않습니다. 색은 터미널 테마를 따르고(`NO_COLOR`로 끌 수 있음), 기호가 깨져 보이면 `--ascii`를 붙이세요.
 
 ## 지원 에이전트
 

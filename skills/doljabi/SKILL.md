@@ -57,6 +57,11 @@ $D start /tmp/question.md --agent claude --title "Auth options" --read-only
 
 ## 3. Wait
 
+After the first `start`, tell the user once that they can watch the workers live
+in a second terminal, and give the full command with real paths:
+`cd <repository> && python3 <absolute path of this skill>/scripts/doljabi.py watch`.
+Never run `watch` yourself: it does not return.
+
 `$D wait` returns when any running task ends, or after 9 minutes with the rest
 in `running`; call it again then. Pass only the ids you still need. Do not poll
 `status` in a loop, and do not redo a worker's task while it runs.

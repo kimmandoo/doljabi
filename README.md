@@ -64,10 +64,13 @@ The lead drives everything through one script, which prints JSON:
 | `start SPEC --agent A --title T --verify CMD` | Start a worker in a new worktree |
 | `start SPEC --agent A --title T --read-only` | Ask a question without changing code |
 | `wait` | Sleep until a task ends |
+| `watch` | Live view for you, in a second terminal |
 | `show ID` / `diff ID` / `status` | Inspect results |
 | `review ID` | Get a verdict from another vendor's agent |
 | `send ID MESSAGE` | Continue the worker's session with feedback |
 | `merge ID` / `clean ID` / `stop ID` | Finish, tidy up, or cancel |
+
+To see the workers live, open a second terminal in the same repository and run `python3 <skill folder>/scripts/doljabi.py watch`. Your lead agent can give you the exact command. Closing the view does not stop the workers. Colors follow your terminal theme (`NO_COLOR` turns them off); add `--ascii` if some symbols look broken.
 
 ## Supported agents
 
