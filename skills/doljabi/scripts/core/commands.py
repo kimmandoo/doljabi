@@ -5,17 +5,29 @@ import fcntl
 import getpass
 import json
 import os
+import re
+import select
 import shutil
 import signal
 import subprocess
 import sys
-import threading
+import tempfile
 import time
 from pathlib import Path
 
-from . import keyserver
-from .adapters import ACP_CLIENT, can_guard, can_hide_keys, child_env, guard
-from .common import GIT_NO_HOOKS, Fail, git
+from . import keyserver, repo
+from .adapters import (
+    ACP_CLIENT,
+    agent_fields,
+    can_guard,
+    candidates,
+    child_env,
+    guard,
+    host_vendor,
+    how_to_sign_in,
+    signed_out,
+)
+from .common import Fail, git
 from .config import (
     check_key_name,
     choice_hint,
@@ -25,7 +37,6 @@ from .config import (
     find_bin,
     key_file,
     key_names,
-    key_users,
     max_workers,
     missing_env,
     need_agent,
@@ -36,93 +47,128 @@ from .config import (
     spec_of,
     undecided,
     unset_key,
+    workers,
 )
-from .keycheck import key_name, save_key
-from .prompts import READ_RULES, REVIEW_RULES, WORK_RULES, check_failure, findings_text, restate
+from .keycheck import report as key_report
+from .keycheck import save_key, target
+from .prompts import findings_text, go_on, told
 from .store import alive, new_task, read_task, save
 from .supervisor import launch
 
-MAX_INLINE_DIFF = 100_000  # bytes, for a reviewer
-# What the lead reads stays in its context for the rest of its session, so commands print little by default.
-MAX_REPORT = 6_000  # bytes; some hosts cut off longer output and make the lead read it twice
-MAX_STAT = 2_000
+# What the lead reads stays in its context for the rest of its session, so commands print little. Characters, since
+# hosts count those when they cut off long output, which would make the lead read it twice.
+LIMIT = 1_800  # seconds without a sign of life
+ROOM = 8_000  # for the reports of all results together
+MAX_REPORT = {"ask": 6_000, "work": 1_500}  # an answer is what the user wanted; a worker's report is only a claim
+MAX_TAIL = 1_200
+MAX_ERROR = 900
 MAX_DIFF = 30_000
 MAX_MODELS = 40
+GONE = ("merged", "cleaned")
 
 
 def brief(t):
-    out = {
-        k: t[k]
-        for k in ("id", "kind", "agent", "model", "title", "status", "phase", "attempt", "target", "error")
-        if t.get(k)
-    }
+    out = {k: t[k] for k in ("id", "agent", "title", "status") if t.get(k)}
+    if t["kind"] != "work":
+        out["kind"] = t["kind"]
+    if t["status"] == "running":
+        out["phase"] = t.get("phase")
     out["seconds"] = round((t.get("ended") or time.time()) - t["started"])
-    if t.get("review"):
-        out["verdict"] = t["review"]["verdict"]
-    if t.get("verify"):
-        out["verify_exit"] = t["verify"]["exit"]
     return out
 
 
 def read_text(arg):
-    text = sys.stdin.read() if arg == "-" else Path(arg).read_text()
+    """The text itself, or the content of a file, or of stdin for -."""
+    if arg != "-":
+        path = os.path.expanduser(arg)
+        if os.path.isfile(path):
+            text = Path(path).read_text()
+        elif re.fullmatch(r"\S*/\S*|\S+\.\w{1,5}", arg):  # one word that looks like a path
+            raise Fail(f"there is no file {arg}")
+        else:
+            text = arg
+    elif sys.stdin.isatty() or not select.select([sys.stdin], [], [], 10)[0]:
+        raise Fail("no text on stdin; pass it with a heredoc, or name a file")
+    else:
+        text = sys.stdin.read()
     if not text.strip():
-        raise Fail("the task text is empty")
-    return text
+        raise Fail("the text is empty")
+    return text.strip()
 
 
-def result(st, t):
-    """Everything the lead needs to decide on an ended task."""
-    out, d, n = brief(t), st.dir(t["id"]), t["attempt"]
-    if t.get("review"):  # the raw report of a review is the same JSON again
-        findings = [{"n": i, **f} for i, f in enumerate(t["review"]["findings"], 1)]
-        out["review"] = {"summary": t["review"].get("summary"), "findings": findings}
-    elif t.get("report"):
-        data = t["report"].encode()
-        out["report"] = data[:MAX_REPORT].decode(errors="ignore")
-        if len(data) > MAX_REPORT:
-            full = d / f"report-{n}.md"
-            full.write_text(t["report"])
-            out["report_cut"] = f"{len(data) - MAX_REPORT} more bytes in {full}"
-    if out.pop("verify_exit", None) is not None:
-        out["verify"] = {k: v for k, v in t["verify"].items() if k == "exit" or (k == "tail" and t["verify"]["exit"])}
-    if t["kind"] == "work" and t["status"] != "cleaned" and t["sha"] != t["base"]:
-        out["stat"] = git("diff", "--stat", t["base"], t["sha"], cwd=st.repo)
-        if len(out["stat"]) > MAX_STAT:
-            out["stat"] = git("diff", "--shortstat", t["base"], t["sha"], cwd=st.repo)
-    if t["status"] in ("failed", "timeout", "stopped", "lost"):
-        out["worktree"] = t["cwd"]
-    if t["status"] != "running":
-        (d / f"seen-{n}").touch()
+def mentioned(paths, text):
+    """Those of the changed files that a task names, by path or by a file name with an extension."""
+    out = []
+    for p in paths:
+        name = p.rsplit("/", 1)[-1]
+        if ("/" in p and p in text) or ("." in name and re.search(rf"(?<![\w.]){re.escape(name)}(?!\w)", text)):
+            out.append(p)
     return out
 
 
-def idle_target(st, tid, kinds=("work",)):
+def seen(st, t):
+    return st.dir(t["id"]) / f"seen-{t.get('run', t['attempt'])}"
+
+
+def result(st, t, room=ROOM):
+    """Everything the lead needs to decide on a task that ended, and nothing it does not."""
+    out, d = brief(t), st.dir(t["id"])
+    report = t.get("report")
+    if report:
+        most = min(MAX_REPORT.get(t["kind"], ROOM), room)
+        out["report"] = report[:most]
+        if len(report) > most:
+            full = d / f"report-{t['attempt']}.md"
+            full.write_text(report)
+            if t["type"] == "exec":  # prints its progress first and the answer last
+                out["report"] = report[-most:]
+            out["report_cut"] = f"{len(report) - most} more characters in {full}"
+    if t.get("verify_cmd"):
+        last = t.get("verify") or {}
+        code = last.get("exit") if last.get("sha") == t["sha"] else None
+        words = {0: "passed", None: "not run yet", "timeout": "stopped, since it did nothing any more"}
+        out["check"] = words.get(code) or f"failed with exit {code}"
+        if code:
+            out["check_output"] = t["verify"]["tail"][-MAX_TAIL:]
+    elif t["kind"] == "work":
+        out["check"] = "none"
+    if t.get("reviews"):
+        r = t["reviews"][-1]
+        current = r["sha"] == t["sha"] or t.get("passed") == t["sha"]
+        out["review"] = {"by": r["by"], "verdict": r["verdict"] if current else "outdated"}
+        if t["kind"] == "work" and (not r.get("vendor") or r["vendor"] == t.get("vendor")):
+            out["review"]["vendor"] = "same as the author" if r.get("vendor") else "unknown: compare the models"
+        if t["kind"] == "review" and r.get("summary"):
+            out["review"]["summary"] = r["summary"]
+        found = [f"{i}. [{f['severity']}] {f['location']}: {f['problem']}" for i, f in enumerate(r["findings"], 1)]
+        if found:
+            out["review"]["findings"] = found
+    if t["kind"] == "work" and t["sha"] != t["base"]:
+        out["changed"] = repo.changed_files({**t, "repo": str(st.repo)})
+        if t["status"] not in GONE:  # the user may want to look at it
+            out["branch"] = t["branch"]
+    if t.get("merged"):
+        out["merged"] = f"{t['merged'][:9]} on {t['onto']}"
+    if t.get("error"):
+        out["error"] = t["error"][:MAX_ERROR]
+    out.update({k: t[k] for k in ("next", "kept") if t.get(k)})
+    if t["status"] != "running":
+        seen(st, t).touch()
+    return out
+
+
+def cut_short(t):
+    """Whether the worker itself was interrupted, rather than one of the later steps."""
+    return t["status"] in ("failed", "timeout", "stopped", "lost") and t.get("phase") in (None, "queued", "work")
+
+
+def idle(st, tid, kinds=("work",)):
     t = st.load(tid)
     if t["kind"] not in kinds:
         raise Fail(f"{tid} is a {t['kind']} task, not a {' or '.join(kinds)} task")
-    if t["status"] in ("running", "merged", "cleaned"):
+    if t["status"] in ("running", *GONE):
         raise Fail(f"{tid} is {t['status']}")
-    for r in st.all():
-        if r.get("target") == tid and r["status"] == "running":
-            raise Fail(f"{r['id']} is still reviewing {tid}")
     return t
-
-
-def agent_fields(st, agent, model):
-    """Task fields that depend on which agent runs it."""
-    spec, b = need_agent(agent)
-    common = git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=st.repo)
-    return {
-        "agent": agent,
-        "type": spec["type"],
-        "vendor": spec.get("vendor"),
-        "bin": b,
-        "model": model or spec.get("model"),
-        "guarded": can_guard(spec),
-        "hide_keys": can_hide_keys(spec),
-        "protect": [str(st.repo), str(Path(common).resolve()), str(st.root)],
-    }
 
 
 def unguarded(t):
@@ -131,26 +177,26 @@ def unguarded(t):
 
 
 def cmd_doctor(st, a):
-    ready, unavailable, absent, ask = {}, {}, [], {}
+    can, cannot, absent, ask = {}, {}, [], {}
     for agent, spec in registry().items():
-        lack = missing_env(spec)
         if not find_bin(agent, spec):
             absent.append(agent)
+        elif missing_env(spec):
+            cannot[agent] = f"needs an API key: run key web {agent} --wait"
         elif undecided(spec):
             ask[agent] = choice_hint(agent, spec)
-        elif lack:
-            unavailable[agent] = f"needs an API key: run key web {agent}, then key wait {agent}"
+        elif signed_out(agent):
+            cannot[agent] = f"signed out: {how_to_sign_in(agent)}"
         else:
-            ready[agent] = {"vendor": spec.get("vendor") or "depends on model"}
-            if spec.get("model"):
-                ready[agent]["default_model"] = spec["model"]
-            if spec["type"] in ("acp", "exec"):
-                ready[agent]["guarded"] = can_guard(spec)
+            can[agent] = spec.get("vendor") or "depends on its model"
+            if spec["type"] in ("acp", "exec") and not can_guard(spec):
+                can[agent] += ", no sandbox"
     return {
-        "ready": ready,
+        "ready": can,
         **({"needs_choice": ask} if ask else {}),
-        "unavailable": unavailable,
+        **({"not_ready": cannot} if cannot else {}),
         "not_installed": absent,
+        "workers": workers(),
         "reviewers": reviewers(),
         "max_workers": max_workers(),
     }
@@ -173,63 +219,58 @@ def use_key(agent, picked):
     return {"agent": agent, "uses": names or "its own login"}
 
 
+def list_keys():
+    used = {}
+    for agent, spec in registry().items():
+        required, optional = key_names(spec)
+        for n in required + optional:
+            used.setdefault(n, {"agents": [], "required": False})["agents"].append(agent)
+            used[n]["required"] |= n in required
+    saved = saved_keys()
+    keys = {}
+    for n in sorted(set(used) | set(saved)):
+        where = "key file" if n in saved else "environment" if os.environ.get(n) else None
+        keys[n] = {"set": where or False, **used.get(n, {"agents": []})}
+    return {"keys": keys, "choices": {k: v or "login" for k, v in choices().items()}, "file": str(key_file())}
+
+
 def cmd_key(st, a):
     """Manage API keys. Values are never printed."""
     if a.action == "list":
-        used = {}
-        for agent, spec in registry().items():
-            required, optional = key_names(spec)
-            for n in required + optional:
-                used.setdefault(n, {"agents": [], "required": False})["agents"].append(agent)
-                used[n]["required"] |= n in required
-        saved = saved_keys()
-        names = sorted(set(used) | set(saved))
-        keys = {}
-        for n in names:
-            where = "key file" if n in saved else "environment" if os.environ.get(n) else None
-            keys[n] = {"set": where or False, **used.get(n, {"agents": []})}
-        picked = {k: v or "login" for k, v in choices().items()}
-        return {"keys": keys, "choices": picked, "file": str(key_file())}
+        return list_keys()
     if not a.name:
         raise Fail(f"key {a.action} needs an agent, such as glm, or a variable, such as ZAI_API_KEY")
     if a.action == "use":
         return use_key(a.name, a.choice)
-    if a.action in ("web", "set") and a.name in registry() and not spec_of(a.name).get("use", True):
-        choose(a.name, None)  # entering a key for an agent replaces its earlier choice of the login
-    if a.action != "unset" or a.name in registry():  # an old, unknown name can still be removed
-        a.name = key_name(a.name)
     if a.action == "unset":
+        if a.name in registry():
+            a.name = (sum(key_names(spec_of(a.name)), []) or [a.name])[0]
         unset_key(a.name)
         return {"removed": a.name}
+    agent, name = target(a.name)
     if a.action == "web":
-        url = keyserver.start(a.name)
+        url = keyserver.start(name, agent)
         opened = keyserver.open_browser(url)
-        return {
-            "key": a.name,
-            "url": url,
-            "browser_opened": opened,
-            "next": ("the form is open in the user's browser" if opened else "give the user this URL to open")
-            + f"; now run key wait {a.name}, which returns once the key is saved",
-        }
-    if a.action == "wait":
-        state = keyserver.wait(a.name, a.timeout)
+        if not (opened and a.wait):
+            say = "the form is open in the user's browser" if opened else "give the user this URL to open"
+            return {
+                "key": name,
+                "url": url,
+                "browser_opened": opened,
+                "next": f"{say}; then run key wait {a.name}, which returns once the key is saved",
+            }
+    if a.action in ("web", "wait"):
+        state = keyserver.wait(name, a.timeout)
         if state == "closed":
-            raise Fail(f"the form closed without a key; run key web {a.name} to open a new one")
+            raise Fail(f"the form closed without a key; run key web {a.name} --wait to open a new one")
         if state == "open":
             return {"saved": False, "next": f"the form is still open; run key wait {a.name} again"}
-        agents = [x for x in key_users(a.name) if find_bin(x, spec_of(x)) and not missing_env(spec_of(x))]
-        return {"saved": a.name, "tested": state == "saved", "ready": agents}
+        return key_report(name, state == "saved")
     if sys.stdin.isatty():
-        value = getpass.getpass(f"{a.name} (input is hidden): ").strip()
+        value = getpass.getpass(f"{name} (input is hidden): ").strip()
     else:
         value = sys.stdin.read().strip()
-    tested = save_key(a.name, value)
-    return {
-        "saved": a.name,
-        "tested": bool(tested),
-        "file": str(key_file()),
-        "next": "run doctor to see which agents are ready",
-    }
+    return key_report(name, save_key(name, value, agent))
 
 
 def cmd_probe(st, a):
@@ -237,22 +278,24 @@ def cmd_probe(st, a):
     t = {"agent": a.agent}
     if spec["type"] == "acp":
         job = {"command": [b, *spec["command"][1:]], "cwd": str(st.root), "probe": True, "auth": spec.get("auth", [])}
-        p = subprocess.Popen(
-            [sys.executable, ACP_CLIENT],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            env=child_env(t, st.root),
-            start_new_session=True,
-        )
-        try:
-            out, _ = p.communicate(json.dumps(job), timeout=45)
-        except subprocess.TimeoutExpired:
-            raise Fail(f"{a.agent} did not answer within 45 seconds")
-        finally:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(p.pid, signal.SIGKILL)
+        with tempfile.TemporaryFile("w+") as log:
+            p = subprocess.Popen(
+                [sys.executable, ACP_CLIENT],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=log,
+                text=True,
+                env=child_env(t, st.root),
+                start_new_session=True,
+            )
+            try:
+                out, _ = p.communicate(json.dumps(job), timeout=a.timeout)
+            except subprocess.TimeoutExpired:
+                log.seek(0)
+                raise Fail(f"{a.agent} did not answer within {a.timeout} seconds. {log.read()[-300:].strip()}".strip())
+            finally:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(p.pid, signal.SIGKILL)
         last = json.loads(out.splitlines()[-1]) if out.strip() else {"message": "no answer"}
         if last.get("type") != "models":
             raise Fail(f"{a.agent}: {last.get('message')}")
@@ -267,23 +310,32 @@ def cmd_probe(st, a):
         }
     if spec.get("private_home") or spec["type"] == "exec":
         return {"agent": a.agent, "logged_in": "not checked", "default_model": spec.get("model")}
-    args = ["login", "status"] if spec["type"] == "codex" else ["auth", "status"]
-    try:
-        r = subprocess.run(
-            [b, *args], stdin=subprocess.DEVNULL, capture_output=True, timeout=30, env=child_env(t, st.root)
-        )
-    except subprocess.TimeoutExpired:
-        raise Fail(f"{a.agent} did not answer within 30 seconds")
     return {
         "agent": a.agent,
-        "logged_in": r.returncode == 0,
+        "logged_in": not signed_out(a.agent),
         "models": codex_models() if spec["type"] == "codex" else "aliases such as opus, sonnet, haiku",
     }
 
 
+def pick_worker():
+    """For a user who names nobody. Another vendor than the lead's, since saving its quota is half the point."""
+    names = workers()
+    able = candidates(names, host_vendor()) or candidates(names)
+    if not able:
+        raise Fail(f"none of {', '.join(names) or 'the workers in the config'} is ready; see doctor, or name one")
+    return able[0]
+
+
+def heading(text):
+    """A title from the first line of a task."""
+    line = next(x for x in text.splitlines() if re.search(r"\w", x)) if re.search(r"\w", text) else text
+    return line.strip().strip("#*- ").strip()[:60]
+
+
 def cmd_start(st, a):
+    if a.model and not a.agent:
+        raise Fail("name the --agent that this --model belongs to")
     text = read_text(a.spec)
-    fields = agent_fields(st, a.agent, a.model)
     if git("rev-parse", "--verify", "-q", "HEAD", cwd=st.repo, check=False).returncode:
         raise Fail("the repository has no commits; workers need a commit to branch from")
     for who in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"):
@@ -291,155 +343,211 @@ def cmd_start(st, a):
             raise Fail("git has no user identity here; ask the user to set git config user.name and user.email")
     if a.read_only and a.verify:
         raise Fail("--verify applies to work tasks, not --read-only")
+    hidden = repo.dirty(st.repo)
+    needed = mentioned(hidden, text)
+    if needed and not a.ignore_changes:
+        raise Fail(
+            f"the task mentions {repo.names(needed)}, which has uncommitted changes that a worker cannot see. Ask the "
+            "user whether to commit them first, or add --ignore-changes if they do not matter"
+        )
+    own = None if a.verify or a.no_check or a.read_only else repo.own_check(st.repo)
+    if own:
+        raise Fail(
+            f"this project seems to have a check. Add --verify '{own}', or a command that fits better; "
+            "--no-check if none applies"
+        )
+    fields = agent_fields(st, a.agent or pick_worker(), a.model)
     with st.lock():
         base = git("rev-parse", "HEAD", cwd=st.repo)
         d, t = new_task(
             st,
             kind="ask" if a.read_only else "work",
-            title=a.title,
+            title=a.title or heading(text),
             **fields,
+            repo=str(st.repo),
+            onto=repo.current_branch(st.repo),
             spec=text,
             base=base,
             sha=base,
             verify_cmd=a.verify,
-            fixes=a.fixes if a.verify else 0,
+            fixes=a.fixes,
+            reviewer=False if a.no_review else a.reviewer,
+            merge=not a.no_merge,
             timeout=a.timeout,
         )
-        wt = d / "worktree"
-        t.update(cwd=str(wt), branch=f"doljabi/{t['id']}-{base[:7]}")
+        t["cwd"] = str(d / "worktree")
+        if not a.read_only:
+            t["branch"] = f"doljabi/{t['id']}-{base[:7]}"
         try:
-            git(*GIT_NO_HOOKS, "worktree", "add", "-q", "-b", t["branch"], str(wt), base, cwd=st.repo)
-            launch(st, d, t, (READ_RULES if a.read_only else WORK_RULES) + text)
+            repo.open_worktree(t)
+            launch(st, d, t, work=True)
         except Exception:
-            git("worktree", "remove", "--force", str(wt), cwd=st.repo, check=False)
-            git("branch", "-D", t["branch"], cwd=st.repo, check=False)
+            with contextlib.suppress(Fail):
+                repo.drop_worktree(t)
             shutil.rmtree(d)
             raise
-    out = {"started": brief(t)}
-    warnings = [
-        unguarded(t),
-        "uncommitted changes in the main checkout are not visible to this worker"
-        if git("status", "--porcelain", cwd=st.repo)
-        else None,
-    ]
-    if any(warnings):
-        out["warnings"] = [w for w in warnings if w]
-    return follow(st, a, out)
+    out = {}
+    unseen = f"the worker cannot see the uncommitted changes in {repo.names(hidden)}" if hidden else None
+    warnings = [w for w in (unguarded(t), unseen) if w]
+    if warnings:
+        out["warnings"] = warnings
+    return follow(st, a, t, out)
 
 
-def chosen_findings(st, t, pick):
-    reviews = [r for r in st.all() if r.get("target") == t["id"] and r["sha"] == t["sha"] and r.get("review")]
-    if not reviews:
-        raise Fail(f"the latest commit of {t['id']} has no review to take findings from")
-    found = reviews[-1]["review"]["findings"]
-    if pick == "all":
-        chosen = found
-    else:
+def follow(st, a, t, out=None):
+    """With --wait, one call both starts the agent and brings back its result."""
+    if a.wait:
+        return {**wait_for(st, [t["id"]]), **(out or {})}
+    return {"started": t["id"], "agent": t["agent"], **(out or {})}
+
+
+def chosen_findings(t, pick):
+    last = next((r for r in reversed(t.get("reviews", [])) if r["sha"] == t["sha"]), None)
+    if not last or not last["findings"]:
+        raise Fail(f"no review of the latest commit of {t['id']} has findings")
+    found = last["findings"]
+    if pick != "all":
         try:
             wanted = [int(x) for x in pick.split(",")]
         except ValueError:
             raise Fail("--findings takes all, or numbers such as 1,3")
         if not all(1 <= n <= len(found) for n in wanted):
-            raise Fail(f"{reviews[-1]['id']} has findings 1 to {len(found)}")
-        chosen = [found[n - 1] for n in wanted]
-    if not chosen:
-        raise Fail(f"{reviews[-1]['id']} has no findings")
-    return findings_text(chosen)
+            raise Fail(f"the review has findings 1 to {len(found)}")
+        found = [found[n - 1] for n in wanted]
+    return findings_text(found)
+
+
+def news_for(t, a, message):
+    """What the worker has to hear now: the lead's message, and what it has not solved yet."""
+    # The lead may pick from the findings that are still open.
+    problem = chosen_findings(t, a.findings) if a.findings else t.pop("problem", None)
+    if a.verify and t["status"] == "verify_failed" and not (message or a.findings or a.agent):
+        return None  # the check was wrong, not the work
+    rest = None
+    if cut_short(t):
+        rest = go_on(t.get("message"))
+    elif a.agent and not (message or problem):
+        rest = go_on(None)
+    return "\n\n".join(x for x in (message, problem, rest) if x)
+
+
+def reopen(st, t, message):
+    """A follow-up on merged work. The same worker still knows everything, so nobody has to explain it again."""
+    if not message:
+        raise Fail(f"{t['id']} is merged; say what else to do")
+    if os.path.isdir(t["cwd"]):
+        raise Fail(f"{t['cwd']} still has edits made by hand; clean {t['id']} --discard deletes them")
+    t["repo"] = str(st.repo)
+    head, onto = git("rev-parse", "HEAD", cwd=st.repo), repo.current_branch(st.repo)
+    if not repo.contains(st.repo, head, t["merged"]):  # the user has moved on to a branch without this work
+        head, onto = repo.tip(t), t["onto"]
+    t.update(background=told(t), spec=message, asked=[], title=heading(message), reviews=[], passed=None)
+    t.update(base=head, sha=head, onto=onto, branch=f"doljabi/{t['id']}-{head[:7]}")
+    if "waived" in t:  # the user gave up the review of the earlier part, not of this one
+        t["reviewer"] = t.pop("waived")
+    for k in ("sure", "verify"):
+        t.pop(k, None)
+    return f"Your work is merged, and this directory holds the current state of the project. Next:\n{message}"
 
 
 def cmd_send(st, a):
-    text = [read_text(a.message)] if a.message else []
+    message = read_text(a.message) if a.message else None
     with st.lock():
-        t = idle_target(st, a.id, ("work", "ask"))
+        t = st.load(a.id)
+        if t["kind"] == "work" and t["status"] == "merged":
+            news = reopen(st, t, message)
+        else:
+            t = idle(st, a.id, ("work", "ask"))
+            news = news_for(t, a, message)
+            if message:
+                t.setdefault("asked", []).append(message)
+        if not news and t["sha"] == t["base"]:
+            raise Fail("nothing to send: give a message")
         if t["kind"] == "ask" and a.verify:
             raise Fail("--verify applies to work tasks, not read-only ones")
-        if a.findings:
-            text.append(chosen_findings(st, t, a.findings))
-        if t["status"] == "verify_failed":
-            text.append(check_failure(t))
-        if not text:
-            raise Fail("nothing to send: give a message file or --findings")
-        t.update(agent_fields(st, t["agent"], a.model or t.get("model")))
-        if a.verify:
-            t["verify_cmd"] = a.verify
-        if a.fixes is not None:
-            t["fixes"] = a.fixes
-        launch(st, st.dir(a.id), t, restate(t, "\n\n".join(text)))
-    return follow(st, a, {"started": brief(t)})
+        if news:
+            other = a.agent and a.agent != t["agent"]
+            t["message"] = news
+            t.update(agent_fields(st, a.agent or t["agent"], a.model or (None if other else t.get("model"))))
+            if other:
+                t["session"] = None
+        for k, v in (("verify_cmd", a.verify), ("fixes", a.fixes), ("timeout", a.timeout)):
+            if v is not None:
+                t[k] = v
+        t["adopt"] = not news
+        launch(st, st.dir(a.id), t, work=bool(news))
+    return follow(st, a, t)
+
+
+def settled(st, tid):
+    """A task whose work is committed, so that it can be reviewed or merged."""
+    t = idle(st, tid)
+    if t["status"] in ("verify_failed", "conflict") or cut_short(t):
+        raise Fail(f"{tid} is {t['status']}; send {tid} first, so that the worker can finish it")
+    if t["sha"] == t["base"]:
+        raise Fail(f"{tid} changed nothing")
+    if git("rev-parse", t["branch"], cwd=st.repo) != t["sha"]:
+        raise Fail(f"someone committed to {t['branch']}; send {tid} checks and reviews that too")
+    return t
 
 
 def cmd_review(st, a):
+    if a.model and not a.agent:
+        raise Fail("name the --agent that this --model belongs to")
+    if not a.id:
+        return review_own(st, a)
     with st.lock():
-        t = idle_target(st, a.id)
-        if t["status"] != "done":
-            raise Fail(f"{a.id} is {t['status']}; only done work can be reviewed")
-        if t["sha"] == t["base"]:
-            raise Fail(f"{a.id} changed nothing")
-        # Undoing a reviewer's changes resets the worktree, so nobody else's edits may be in it.
-        if git("rev-parse", "HEAD", cwd=t["cwd"]) != t["sha"] or git("status", "--porcelain", cwd=t["cwd"]):
-            raise Fail(
-                f"the worktree of {a.id} changed since its last attempt; use send to check and commit the changes"
-            )
-        agent = a.agent
-        if not agent:
-            reg = registry()
-            agent = next(
-                (
-                    x
-                    for x in reviewers()
-                    if x in reg
-                    and x != t["agent"]
-                    and reg[x].get("vendor") != t["vendor"]
-                    and find_bin(x, reg[x])
-                    and not missing_env(reg[x])
-                    and not undecided(reg[x])
-                ),
-                None,
-            )
-        if not agent:
-            raise Fail(
-                "no reviewer from another vendor is ready; see doctor, or name one the user accepts with --agent"
-            )
-        fields = agent_fields(st, agent, a.model)
-        diff = git("diff", t["base"], t["sha"], cwd=t["cwd"])
-        if len(diff.encode()) > MAX_INLINE_DIFF:
-            diff = "The diff is too large to inline. Read every changed file listed here in full:\n" + git(
-                "diff", "--stat=200", t["base"], t["sha"], cwd=t["cwd"]
-            )
-        d, r = new_task(
+        t = settled(st, a.id)
+        t["reviewer"] = a.agent or t.get("reviewer") or None
+        t["reviewer_model"] = a.model
+        t["passed"] = None
+        if a.about:
+            t.setdefault("asked", []).append(a.about)
+        t["timeout"] = a.timeout or t["timeout"]
+        if a.agent:
+            agent_fields(st, a.agent)  # so that a mistake shows now
+        launch(st, st.dir(a.id), t, work=False)
+    return follow(st, a, t)
+
+
+def review_own(st, a):
+    """A review of what the user changed, which no worker made."""
+    base, sha, what = repo.snapshot(st.repo, a.base)
+    author = host_vendor()
+    agent = a.agent or next(iter(candidates(reviewers(), author) or candidates(reviewers())), None)
+    if not agent:
+        raise Fail("no reviewer is ready; see doctor, or name one with --agent")
+    fields = agent_fields(st, agent, a.model)
+    with st.lock():
+        d, t = new_task(
             st,
             kind="review",
-            title=f"Review {a.id}",
-            **fields,
-            target=a.id,
-            sha=t["sha"],
-            cwd=t["cwd"],
-            timeout=a.timeout,
+            title=f"Review: {what}",
+            **{**fields, "vendor": author},
+            repo=str(st.repo),
+            spec=a.about or "",
+            base=base,
+            sha=sha,
+            reviewer=a.agent,
+            reviewer_model=a.model,
+            timeout=a.timeout or LIMIT,
         )
-        try:
-            launch(st, d, r, f"{REVIEW_RULES}\n# Task given to the author\n{t['spec']}\n\n# Diff\n{diff}\n")
-        except Exception:
-            shutil.rmtree(d)
-            raise
-    known = r["vendor"] and t["vendor"]
-    out = {
-        "started": brief(r),
-        "cross_vendor": r["vendor"] != t["vendor"] if known else "unknown: compare the models used",
-    }
-    if unguarded(r):
-        out["warnings"] = [unguarded(r)]
-    return follow(st, a, out)
+        t["cwd"] = str(d / "worktree")
+        launch(st, d, t, work=False)
+    warning = unguarded({**t, **fields})
+    return follow(st, a, t, {"warnings": [warning]} if warning else None)
 
 
-def follow(st, a, out):
-    """With --wait, one call both starts the agent and brings back its result."""
-    if not a.wait:
-        return out
-    ended = wait_for(st, [out["started"]["id"]])
-    out.update(ended)
-    if ended["finished"]:
-        del out["started"]
-    return out
+def cmd_merge(st, a):
+    with st.lock():
+        t = settled(st, a.id)
+        if t["status"] == "needs_fix" and not a.skip_review:
+            raise Fail(f"a reviewer rejected {a.id}: send it the findings, or --skip-review if the user agrees")
+        t["merge"] = t["sure"] = True
+        if a.skip_review and t.get("reviewer") is not False:
+            t["waived"], t["reviewer"] = t.get("reviewer"), False
+        launch(st, st.dir(a.id), t, work=False)
+    return wait_for(st, [a.id])
 
 
 def cmd_wait(st, a):
@@ -447,45 +555,58 @@ def cmd_wait(st, a):
     ids = a.ids or [
         t["id"]
         for t in st.all()
-        if t["status"] not in ("merged", "cleaned")
-        and (t["status"] == "running" or not (st.dir(t["id"]) / f"seen-{t['attempt']}").exists())
+        if t["status"] == "running" or (t["status"] != "cleaned" and t.get("run") and not seen(st, t).exists())
     ]
-    return wait_for(st, ids, a.timeout, a.all)
+    return wait_for(st, ids, a.timeout)
 
 
-def wait_for(st, ids, timeout=None, all_of_them=False):
-    # No limit unless asked: every early return costs the lead a turn, and a dead supervisor ends the wait anyway.
-    end, ended, watched = time.time() + (timeout or threading.TIMEOUT_MAX / 2), threading.Semaphore(0), set()
+def wait_for(st, ids, timeout=None):
+    """Sleep until all of them have ended. Coming back earlier would cost the lead a turn for nothing."""
 
-    def watch(d):
-        # The supervisor holds this lock while it lives, so the kernel wakes us the moment it ends.
-        with open(d / "run.lock") as f:
-            fcntl.flock(f, fcntl.LOCK_SH)
-        ended.release()
+    def late(*_):
+        raise TimeoutError
 
-    while True:
-        tasks = [st.load(i) for i in ids]
-        running = [t["id"] for t in tasks if t["status"] == "running"]
-        finished = [t for t in tasks if t["status"] != "running"]
-        if not running or (finished and not all_of_them) or time.time() >= end:
-            return {"finished": [result(st, t) for t in finished], "running": running}
-        for i in set(running) - watched:
-            threading.Thread(target=watch, args=(st.dir(i),), daemon=True).start()
-        watched.update(running)
-        ended.acquire(timeout=max(end - time.time(), 0))
+    signal.signal(signal.SIGALRM, late)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, timeout or 0)
+        for i in ids:
+            while st.load(i)["status"] == "running":
+                # The supervisor holds this lock while it lives, so the kernel wakes us the moment it ends.
+                with open(st.dir(i) / "run.lock") as f:
+                    fcntl.flock(f, fcntl.LOCK_SH)
+    except TimeoutError:
+        pass
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+    tasks = [st.load(i) for i in ids]
+    ended = [t for t in tasks if t["status"] != "running"]
+    out = {"finished": [result(st, t, ROOM // len(ended)) for t in ended]}
+    running = [t["id"] for t in tasks if t["status"] == "running"]
+    return {**out, "running": running} if running else out
 
 
 def cmd_status(st, a):
-    return {"tasks": [brief(t) for t in st.all() if a.all or t["status"] not in ("merged", "cleaned")]}
+    """What runs or needs attention; answers that were read are done with."""
+    return {
+        "tasks": [
+            {**brief(t), **({"next": t["next"]} if t.get("next") else {})}
+            for t in st.all()
+            if a.all
+            or (
+                t["status"] not in GONE
+                and (t["kind"] == "work" or t["status"] == "running" or not seen(st, t).exists())
+            )
+        ]
+    }
 
 
 def cmd_show(st, a):
     t = st.load(a.id)
     out = result(st, t)
-    out.update({k: t[k] for k in ("sha", "branch") if t.get(k)})
-    if t["kind"] == "work" and os.path.isdir(t["cwd"]):
-        out["uncommitted"] = git("status", "--short", cwd=t["cwd"])
-    out["worktree"], out["logs"] = t["cwd"], str(st.dir(a.id))
+    out.update({k: t[k] for k in ("sha", "branch", "verify_cmd") if t.get(k)})
+    if os.path.isdir(t["cwd"]):
+        out["worktree"], out["uncommitted"] = t["cwd"], repo.dirty(t["cwd"])
+    out["logs"] = str(st.dir(a.id))
     return out
 
 
@@ -494,103 +615,48 @@ def cmd_diff(st, a):
     if t["kind"] != "work":
         raise Fail(f"{a.id} is not a work task")
     diff = git("diff", t["base"], t["sha"], "--", *a.paths, cwd=st.repo)
-    if len(diff.encode()) <= MAX_DIFF:
+    if len(diff) <= MAX_DIFF:
         return {"diff": diff}
     path = st.dir(a.id) / f"diff-{t['attempt']}.patch"
     path.write_text(diff)
     return {
-        "too_long": f"{len(diff.encode())} bytes, saved to {path}",
-        "stat": git("diff", "--stat", t["base"], t["sha"], "--", *a.paths, cwd=st.repo)[-MAX_REPORT:],
+        "too_long": f"{len(diff)} characters, saved to {path}",
+        "changed": repo.changed_files({**t, "repo": str(st.repo)}, 60),
         "next": f"name the files that matter: diff {a.id} PATH...",
     }
 
 
 def cmd_stop(st, a):
-    d = st.dir(a.id)
-    end = time.time() + 20
-    signalled = False
-    while alive(d):
-        pid = read_task(d).get("pid")
-        if pid and not signalled:
-            with contextlib.suppress(ProcessLookupError):
-                os.kill(pid, signal.SIGTERM)
-            signalled = True
-        if time.time() > end:
-            raise Fail(f"{a.id} did not stop; inspect pid {pid}")
-        time.sleep(0.1)
-    t = st.load(a.id)
-    (d / f"seen-{t['attempt']}").touch()
-    return brief(t)
-
-
-def cmd_merge(st, a):
-    with st.lock():
-        t = idle_target(st, a.id)
-        if t["status"] != "done":
-            raise Fail(f"{a.id} is {t['status']}; fix it with send before merging")
-        if t["sha"] == t["base"]:
-            raise Fail(f"{a.id} changed nothing")
-        if git("rev-parse", t["branch"], cwd=st.repo) != t["sha"]:
-            raise Fail(f"{t['branch']} moved since it was checked")
-        if not a.skip_review:
-            # Bound to the exact commit, so any later attempt needs a new review.
-            reviews = [
-                r for r in st.all() if r.get("target") == a.id and r["sha"] == t["sha"] and r["status"] == "done"
-            ]
-            if not reviews or reviews[-1]["review"]["verdict"] != "PASS":
-                raise Fail(f"the latest commit of {a.id} has no passing review")
-        if git("symbolic-ref", "-q", "HEAD", cwd=st.repo, check=False).returncode:
-            raise Fail("the main checkout is not on a branch")
-        if git("status", "--porcelain", "--untracked-files=no", cwd=st.repo):
-            raise Fail("the main checkout has uncommitted changes")
-        r = git("merge", "--no-ff", "-m", f"Merge {t['id']}: {t['title']}", t["branch"], cwd=st.repo, check=False)
-        if r.returncode:
-            conflicts = git("diff", "--name-only", "--diff-filter=U", cwd=st.repo)
-            git("merge", "--abort", cwd=st.repo, check=False)
-            raise Fail(
-                f"merge aborted, checkout unchanged. Conflicts: {conflicts or 'none'}. {(r.stderr or r.stdout).strip()}"
-            )
-        t["status"] = "merged"
-        save(st.dir(a.id), t)
-        same = git("rev-parse", "HEAD^{tree}", cwd=st.repo) == git("rev-parse", t["sha"] + "^{tree}", cwd=st.repo)
-        out = {
-            "merged": a.id,
-            "commit": git("rev-parse", "HEAD", cwd=st.repo),
-            "verified": bool(t.get("verify")),
-            "next": "nothing to rerun: the merged files are exactly the ones that were checked"
-            if same and t.get("verify")
-            else "run the checks on the merged checkout",
-        }
-        if os.path.isdir(t["cwd"]) and git("status", "--porcelain", cwd=t["cwd"]):
-            out["kept"] = f"{t['cwd']} has uncommitted changes; clean {a.id} --discard deletes them"
-        elif not a.keep:
-            try:
-                remove(st, t)
-            except Fail as e:  # the merge itself is done
-                out["kept"] = str(e)
-        return out
-
-
-def remove(st, t):
-    """Delete the worktree and branch of a task, and retire its reviews with it."""
-    if t["kind"] != "review" and t["status"] != "cleaned":
-        if os.path.isdir(t["cwd"]):
-            git("worktree", "remove", "--force", t["cwd"], cwd=st.repo)
-        git("branch", "-D", t["branch"], cwd=st.repo, check=False)
-    for x in [t] + [r for r in st.all() if r.get("target") == t["id"]]:
-        x["status"] = "cleaned"
-        save(st.dir(x["id"]), x)
+    out = []
+    for tid in a.ids:
+        d, end, signalled = st.dir(tid), time.time() + 20, False
+        while alive(d):
+            pid = read_task(d).get("pid")
+            if pid and not signalled:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGTERM)
+                signalled = True
+            if time.time() > end:
+                raise Fail(f"{tid} did not stop; inspect pid {pid}")
+            time.sleep(0.1)
+        t = st.load(tid)
+        seen(st, t).touch()
+        out.append(brief(t))
+    return {"stopped": out}
 
 
 def cmd_clean(st, a):
     with st.lock():
-        t = st.load(a.id)
-        if t["status"] == "running" or any(r.get("target") == a.id and r["status"] == "running" for r in st.all()):
-            raise Fail(f"{a.id} is in use")
-        if t["kind"] != "review" and t["status"] != "cleaned":
-            dirty = os.path.isdir(t["cwd"]) and git("status", "--porcelain", cwd=t["cwd"])
-            unmerged = t["status"] != "merged" and t["sha"] != t["base"]
-            if (dirty or unmerged) and not a.discard:
-                raise Fail(f"{a.id} holds unmerged work; --discard deletes it permanently")
-        remove(st, t)
-    return {"cleaned": a.id}
+        tasks = [st.load(i) for i in a.ids]
+        for t in tasks:
+            if t["status"] == "running":
+                raise Fail(f"{t['id']} is in use; stop it first")
+            if t["kind"] == "work" and t["status"] != "cleaned" and not a.discard:
+                if (t["status"] != "merged" and t["sha"] != t["base"]) or (os.path.isdir(t["cwd"]) and repo.altered(t)):
+                    raise Fail(f"{t['id']} holds unmerged work; --discard deletes it permanently")
+        for t in tasks:
+            if t["status"] != "cleaned":
+                repo.drop_worktree({**t, "repo": str(st.repo)})
+                t["status"] = "cleaned"
+                save(st.dir(t["id"]), t)
+    return {"cleaned": a.ids}

@@ -110,7 +110,11 @@ class Client:
         paths = [
             os.path.realpath(os.path.join(self.cwd, x["path"])) for x in tool.get("locations") or [] if x.get("path")
         ]
-        ok = tool.get("kind") in allowed and all(p == self.cwd or p.startswith(self.cwd + os.sep) for p in paths)
+        roots = [self.cwd]
+        if tool.get("kind") in READ:
+            roots += map(os.path.realpath, self.job.get("read", []))
+        inside = all(any(p == r or p.startswith(r + os.sep) for r in roots) for p in paths)
+        ok = tool.get("kind") in allowed and inside
         emit("permission", allowed=ok, kind=tool.get("kind"), title=tool.get("title"))
         want = "allow_once" if ok else "reject_once"
         for o in params.get("options") or []:
@@ -144,15 +148,25 @@ class Client:
         except AgentError as e:
             if getattr(e, "code", None) != -32000:
                 raise
-            offered = [a.get("id") for a in init.get("authMethods") or []]
-            # Only methods that reuse an existing login; never start an interactive one.
-            usable = next((a for a in self.job.get("auth", []) if a in offered), None)
-            if not usable:
+            s = None
+            for name in self.sign_ins(init.get("authMethods") or []):
+                with contextlib.suppress(AgentError):
+                    self.call("authenticate", methodId=name, _meta={"headless": True})
+                    s = self.call(method, **where)
+                    break
+            if s is None:
                 raise AgentError(f"{e}. Sign in with the agent's own CLI first")
-            self.call("authenticate", methodId=usable, _meta={"headless": True})
-            s = self.call(method, **where)
         self.session = self.session or s["sessionId"]
         return s
+
+    def sign_ins(self, offered):
+        """Ways in that need nobody: an existing login, or a key the user gave this agent. Never an interactive one."""
+        ids = [a.get("id") for a in offered]
+        yield from (a for a in self.job.get("auth", []) if a in ids)
+        for a in offered:
+            needs = [v.get("name") for v in a.get("vars") or []]
+            if a.get("type") == "env_var" and needs and all(os.environ.get(n or "") for n in needs):
+                yield a["id"]
 
     def option(self, s, category):
         return next((o for o in s.get("configOptions") or [] if category in (o.get("category"), o.get("id"))), None)

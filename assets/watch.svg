@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 568" width="820" height="568" role="img" aria-label="The live view of doljabi with three agents at work">
+<style>text{font:14px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;fill:#e9e6dd;white-space:pre}.b{font-weight:700}.d{opacity:.62}.c31{fill:#ff8f80}.c32{fill:#7fd6a5}.c33{fill:#f2c572}.c34{fill:#8fb0ff}.c35{fill:#d9a6ea}.c36{fill:#74cfe0}</style>
+<rect x=".5" y=".5" width="819" height="567" rx="12" fill="#11162a" stroke="#2c3656"/>
+<path d="M.5 34.5h819" stroke="#2c3656"/>
+<circle cx="22" cy="18" r="5.5" fill="#f0533f"/><circle cx="41" cy="18" r="5.5" fill="#46506f"/><circle cx="60" cy="18" r="5.5" fill="#46506f"/>
+<text x="410" y="23" text-anchor="middle" class="d" style="font-size:13px">doljabi watch</text>
+<text x="30.4" y="58" class="b c35" textLength="67.4" lengthAdjust="spacingAndGlyphs">t1 codex</text>
+<path d="M127.4 43.5v20" stroke="#d9a6ea" stroke-width="1.6"/>
+<text x="140.0" y="58" class="c35">◆</text>
+<text x="156.9" y="58" class="b" textLength="320.3" lengthAdjust="spacingAndGlyphs">work: Accept empty input in the parser</text>
+<path d="M127.4 63.5v20" stroke="#d9a6ea" stroke-width="1.6"/>
+<text x="140.0" y="78" class="c35">$</text>
+<text x="156.9" y="78" class="d" textLength="177.0" lengthAdjust="spacingAndGlyphs">rg -n 'def parse' src</text>
+<text x="30.4" y="98" class="b c34" textLength="59.0" lengthAdjust="spacingAndGlyphs">t2 kimi</text>
+<path d="M127.4 83.5v20" stroke="#8fb0ff" stroke-width="1.6"/>
+<text x="140.0" y="98" class="c34">◆</text>
+<text x="156.9" y="98" class="b" textLength="202.3" lengthAdjust="spacingAndGlyphs">work: Cache user lookups</text>
+<path d="M127.4 103.5v20" stroke="#8fb0ff" stroke-width="1.6"/>
+<text x="140.0" y="118" class="c34">→</text>
+<text x="156.9" y="118" class="d" textLength="143.3" lengthAdjust="spacingAndGlyphs">Read src/users.ts</text>
+<text x="30.4" y="138" class="b c35" textLength="67.4" lengthAdjust="spacingAndGlyphs">t1 codex</text>
+<path d="M127.4 123.5v20" stroke="#d9a6ea" stroke-width="1.6"/>
+<text x="140.0" y="138" class="c35">✎</text>
+<text x="156.9" y="138" class="d" textLength="168.6" lengthAdjust="spacingAndGlyphs">update src/parser.py</text>
+<path d="M127.4 143.5v20" stroke="#d9a6ea" stroke-width="1.6"/>
+<text x="140.0" y="158" class="c35">✎</text>
+<text x="156.9" y="158" class="d" textLength="193.9" lengthAdjust="spacingAndGlyphs">add tests/test_empty.py</text>
+<text x="30.4" y="178" class="b c34" textLength="59.0" lengthAdjust="spacingAndGlyphs">t2 kimi</text>
+<path d="M127.4 163.5v20" stroke="#8fb0ff" stroke-width="1.6"/>
+<text x="140.0" y="178" class="c34">✎</text>
+<text x="156.9" y="178" class="d" textLength="143.3" lengthAdjust="spacingAndGlyphs">Edit src/users.ts</text>
+<text x="30.4" y="198" class="b c35" textLength="67.4" lengthAdjust="spacingAndGlyphs">t1 codex</text>
+<path d="M127.4 183.5v20" stroke="#d9a6ea" stroke-width="1.6"/>
+<text x="140.0" y="198" stroke="#f2c572" stroke-width=".7" class="c33">◇</text>
+<text x="156.9" y="198" class="b" textLength="143.3" lengthAdjust="spacingAndGlyphs">checks: pytest -q</text>
+<path d="M127.4 203.5v20" stroke="#d9a6ea" stroke-width="1.6"/>
+<text x="140.0" y="218" stroke="#f2c572" stroke-width=".7" class="c33">◇</text>
+<text x="156.9" y="218" class="b" textLength="134.9" lengthAdjust="spacingAndGlyphs">review by claude</text>
+<path d="M127.4 223.5v20" stroke="#d9a6ea" stroke-width="1.6"/>
+<text x="140.0" y="238" class="c35">→</text>
+<text x="156.9" y="238" class="d" textLength="151.7" lengthAdjust="spacingAndGlyphs">Read src/parser.py</text>
+<text x="30.4" y="258" class="b c34" textLength="59.0" lengthAdjust="spacingAndGlyphs">t2 kimi</text>
+<path d="M127.4 243.5v20" stroke="#8fb0ff" stroke-width="1.6"/>
+<text x="140.0" y="258" stroke="#f2c572" stroke-width=".7" class="c33">◇</text>
+<text x="156.9" y="258" class="b" textLength="219.2" lengthAdjust="spacingAndGlyphs">checks: npm ci &amp;&amp; npm test</text>
+<text x="30.4" y="278" class="b c36" textLength="75.9" lengthAdjust="spacingAndGlyphs">t3 claude</text>
+<path d="M127.4 263.5v20" stroke="#74cfe0" stroke-width="1.6"/>
+<text x="140.0" y="278" class="c36">◆</text>
+<text x="156.9" y="278" class="b" textLength="236.0" lengthAdjust="spacingAndGlyphs">work: Document the new flags</text>
+<text x="30.4" y="298" class="b c34" textLength="59.0" lengthAdjust="spacingAndGlyphs">t2 kimi</text>
+<path d="M127.4 283.5v20" stroke="#8fb0ff" stroke-width="1.6"/>
+<text x="140.0" y="298" class="c33">✘</text>
+<text x="156.9" y="298" textLength="303.5" lengthAdjust="spacingAndGlyphs">the check failed; the worker goes on</text>
+<text x="30.4" y="318" class="b c36" textLength="75.9" lengthAdjust="spacingAndGlyphs">t3 claude</text>
+<path d="M127.4 303.5v20" stroke="#74cfe0" stroke-width="1.6"/>
+<text x="140.0" y="318" class="c36">→</text>
+<text x="156.9" y="318" class="d" textLength="126.4" lengthAdjust="spacingAndGlyphs">Read src/cli.py</text>
+<text x="30.4" y="338" class="b c35" textLength="67.4" lengthAdjust="spacingAndGlyphs">t1 codex</text>
+<path d="M127.4 323.5v20" stroke="#d9a6ea" stroke-width="1.6"/>
+<text x="140.0" y="338" class="c32">✔</text>
+<text x="156.9" y="338" textLength="547.9" lengthAdjust="spacingAndGlyphs">claude: pass. Handles empty and blank input, and both are tested.</text>
+<path d="M127.4 343.5v20" stroke="#d9a6ea" stroke-width="1.6"/>
+<text x="140.0" y="358" class="c32">✔</text>
+<text x="156.9" y="358" class="b c32" textLength="379.3" lengthAdjust="spacingAndGlyphs">merged in 1:41 · checks passed · verdict PASS</text>
+<text x="30.4" y="378" class="b c34" textLength="59.0" lengthAdjust="spacingAndGlyphs">t2 kimi</text>
+<path d="M127.4 363.5v20" stroke="#8fb0ff" stroke-width="1.6"/>
+<text x="140.0" y="378" class="c34">✎</text>
+<text x="156.9" y="378" class="d" textLength="143.3" lengthAdjust="spacingAndGlyphs">Edit src/users.ts</text>
+<text x="30.4" y="398" class="b c36" textLength="75.9" lengthAdjust="spacingAndGlyphs">t3 claude</text>
+<path d="M127.4 383.5v20" stroke="#74cfe0" stroke-width="1.6"/>
+<text x="140.0" y="398" class="c36">✎</text>
+<text x="156.9" y="398" class="d" textLength="134.9" lengthAdjust="spacingAndGlyphs">Edit docs/cli.md</text>
+<text x="30.4" y="418" class="b c34" textLength="59.0" lengthAdjust="spacingAndGlyphs">t2 kimi</text>
+<path d="M127.4 403.5v20" stroke="#8fb0ff" stroke-width="1.6"/>
+<text x="140.0" y="418" stroke="#f2c572" stroke-width=".7" class="c33">◇</text>
+<text x="156.9" y="418" class="b" textLength="219.2" lengthAdjust="spacingAndGlyphs">checks: npm ci &amp;&amp; npm test</text>
+<path d="M22.0 453.5h16.9" stroke="#46506f"/>
+<text x="47.3" y="458" class="b" textLength="219.2" lengthAdjust="spacingAndGlyphs">doljabi · 2 running · 1 ok</text>
+<path d="M274.9 453.5h514.2" stroke="#46506f"/>
+<text x="30.4" y="478" class="c34">⠋</text>
+<text x="47.3" y="478" class="b c34" textLength="59.0" lengthAdjust="spacingAndGlyphs">t2 kimi</text>
+<text x="123.2" y="478" textLength="67.4" lengthAdjust="spacingAndGlyphs">checking</text>
+<text x="207.5" y="478" class="d" textLength="151.7" lengthAdjust="spacingAndGlyphs">Cache user lookups</text>
+<text x="747.0" y="478" class="d" textLength="33.7" lengthAdjust="spacingAndGlyphs">1:56</text>
+<text x="47.3" y="498" class="c34">›</text>
+<text x="64.2" y="498" class="d" textLength="303.5" lengthAdjust="spacingAndGlyphs">41 passed, running integration tests</text>
+<text x="30.4" y="518" class="c36">⠋</text>
+<text x="47.3" y="518" class="b c36" textLength="75.9" lengthAdjust="spacingAndGlyphs">t3 claude</text>
+<text x="140.0" y="518" textLength="59.0" lengthAdjust="spacingAndGlyphs">working</text>
+<text x="215.9" y="518" class="d" textLength="185.5" lengthAdjust="spacingAndGlyphs">Document the new flags</text>
+<text x="747.0" y="518" class="d" textLength="33.7" lengthAdjust="spacingAndGlyphs">0:43</text>
+<text x="47.3" y="538" class="c36">✎</text>
+<text x="64.2" y="538" class="d" textLength="134.9" lengthAdjust="spacingAndGlyphs">Edit docs/cli.md</text>
+</svg>

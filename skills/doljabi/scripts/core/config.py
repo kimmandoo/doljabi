@@ -12,12 +12,16 @@ from pathlib import Path
 from .agents import AGENTS
 from .common import Fail
 
-REVIEWERS = ("codex", "claude")
+TRUSTED = ("codex", "claude")  # who gets the user's code when they name nobody
 MAX_WORKERS = 3
 
 
+def config_file():
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "doljabi/config.json"
+
+
 def config():
-    path = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "doljabi/config.json"
+    path = config_file()
     if not path.exists():
         return {}
     try:
@@ -33,7 +37,7 @@ def registry():
     """Built-in agents overlaid with the user's config."""
     out = {k: dict(v) for k, v in AGENTS.items()}
     for name, over in config().items():
-        if name in ("reviewers", "max_workers"):
+        if name in ("workers", "reviewers", "max_workers"):
             continue
         if not isinstance(over, dict):
             raise Fail(f"config entry {name} must be an object")
@@ -95,7 +99,8 @@ def find_bin(agent, spec):
             if found:
                 return found
     if name == "claude":
-        pattern = ".vscode-server/extensions/anthropic.claude-code-*/resources/native-binary/claude"
+        # The editor extension brings its own copy: .vscode, .vscode-server, .cursor and so on.
+        pattern = ".*/extensions/anthropic.claude-code-*/resources/native-binary/claude"
         hits = [h for h in map(str, Path.home().glob(pattern)) if os.access(h, os.X_OK)]
         if hits:
             return max(hits, key=lambda h: [int(n) for n in re.search(r"claude-code-([\d.]+)", h)[1].split(".")])
@@ -175,11 +180,10 @@ def key_names(spec):
     return required, [n for n in optional if n not in required]
 
 
-def is_key(name):
-    """Whether a variable holds a credential for an AI service, as far as its name tells."""
-    return bool(re.search(r"_(API_KEY|AUTH_TOKEN|OAUTH_TOKEN)$", name)) or any(
-        name in spec.get("keys", []) for spec in AGENTS.values()
-    )
+def credentials(names):
+    """Those of the variables that hold a key or token for an AI service, as far as their names tell."""
+    known = {n for spec in registry().values() for n in spec.get("keys", [])}
+    return sorted(n for n in names if n in known or re.search(r"_(API_KEY|AUTH_TOKEN|OAUTH_TOKEN)$", n))
 
 
 def active_keys(spec):
@@ -198,11 +202,21 @@ def undecided(spec):
         return [n for n in spec["keys"] if os.environ.get(n)]
     if spec.get("vendor"):
         return []
-    return sorted(n for n in os.environ if is_key(n) and os.environ[n] and n not in spec.get("env", {}))
+    return [n for n in credentials(os.environ) if os.environ[n] and n not in spec.get("env", {})]
 
 
 def key_users(name):
     return [agent for agent, spec in registry().items() if name in sum(key_names(spec), [])]
+
+
+def getters(name):
+    """Installed agents that will get this key as things are now, and those that would if the user had not chosen."""
+    now, not_now = [], []
+    for agent in key_users(name):
+        spec = spec_of(agent)
+        if find_bin(agent, spec):
+            (now if name in key_names(spec)[0] + active_keys(spec) else not_now).append(agent)
+    return now, not_now
 
 
 def missing_env(spec):
@@ -217,7 +231,7 @@ def need_agent(agent):
         raise Fail(f'{agent} CLI ({spec["command"][0]}) not found; {hint}, or set "bin" for it in the config')
     if missing_env(spec):
         names = ", ".join(missing_env(spec))
-        raise Fail(f"{agent} needs an API key: {names}. Run key web {agent}, then key wait {agent}")
+        raise Fail(f"{agent} needs an API key: {names}. Run key web {agent} --wait, then try again")
     if undecided(spec):
         raise Fail(f"{agent}: {choice_hint(agent, spec)}")
     return spec, b
@@ -237,8 +251,19 @@ def max_workers():
     return n
 
 
+def names_in(key):
+    names = config().get(key, list(TRUSTED))
+    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+        raise Fail(f"{key} in the config must be a list of agent names")
+    return names
+
+
+def workers():
+    return names_in("workers")
+
+
 def reviewers():
-    return config().get("reviewers", list(REVIEWERS))
+    return names_in("reviewers")
 
 
 def codex_models():

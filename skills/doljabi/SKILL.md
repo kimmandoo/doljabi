@@ -2,8 +2,8 @@
 name: doljabi
 description: >-
   Delegates work to other vendors' coding agents (Codex, Claude Code, Kimi, GLM,
-  DeepSeek, Qwen, Grok, Gemini, OpenCode, Cursor, Copilot and more) as supervised
-  workers in isolated git worktrees, then checks, cross-reviews and merges it.
+  DeepSeek, Qwen, Grok, Gemini, OpenCode, Cursor, Copilot and more) in isolated
+  git worktrees, then checks, cross-reviews and merges it, all in one call.
   Use when the user asks to use one of those agents, to call or orchestrate
   other agents, or to get another vendor's review or second opinion. Not for
   parallel work on your own model alone; use native subagents for that.
@@ -11,121 +11,75 @@ description: >-
 
 # Doljabi
 
-You are the lead: plan, dispatch, judge, integrate. Workers write the code.
-All commands go through [doljabi.py](./scripts/doljabi.py), run from inside the
-user's repository. They print JSON; a non-zero exit has an `error` to act on.
+You are the lead. The script takes a task from start to merge by itself, so a
+task should cost you two turns: one to start it, one to report the result.
+Everything else you do or read is paid for with the user's quota.
+
+`doljabi` below stands for `python3 <absolute path of this skill>/scripts/doljabi.py`.
+Run it inside the user's repository.
+
+## Give a task
 
 ```bash
-D="python3 <absolute path of this skill>/scripts/doljabi.py"
+doljabi start --agent codex --verify "npm ci && npm test" --wait <<'EOF'
+Parser: accept empty input
+
+The goal, what done means, what you and the user already know or decided,
+which files it may change, and what to leave alone.
+EOF
 ```
 
-Two rules shape everything below:
+This runs the worker, the check, a review by another vendor's agent, and a local
+merge. Failed checks, findings and conflicts go back to the worker without you.
 
-- **Spend little yourself.** All you read stays in your context and is paid for
-  again on every turn. Do not read the files a worker will read, do its task
-  alongside it, or repeat its investigation afterwards.
-- **Leave the user nothing to do.** Do each step yourself and carry on without
-  asking, except where this file says to ask.
+- Run it in the background and end your turn. Your host wakes you when it ends,
+  even after hours. Do not poll, set no early notification, and do not comment on
+  progress. If your host cuts long commands off, nothing is lost: `doljabi wait`
+  brings the results that you have not seen yet.
+- The worker sees nothing of this conversation, but it can read the repository.
+  Do not read files for it, do its work alongside, or repeat it afterwards.
+- `--verify` is the project's own check. Always give it, with the setup: a new
+  worktree lacks ignored files such as `node_modules`. It runs with the user's
+  permissions. Use `--no-check` only if no check applies.
+- Leave out `--agent` if the user named nobody. Name an agent only if the user
+  did, since their code goes to its vendor. The same holds for `--reviewer`.
+- Do not check first whether an agent is ready. `start` says at once what is
+  missing and how to solve it. Do that yourself, but ask before you install anything.
 
-## 1. Decide whether to delegate
+## Read the result
 
-If a small edit is quicker to do yourself, do it. Otherwise run `$D doctor` once
-to see which agents are ready. Code sent to a worker goes to that vendor under
-the user's account and quota, so use only agents the user asked for or agreed to.
+`merged`: tell the user in two or three lines what changed, and what the check
+and the review said. Do not verify it again. Pass on `warnings`.
 
-Use one worker unless the pieces are truly independent: parallel workers must
-not edit the same files or rely on an interface that is not committed yet. For
-dependent work, merge the first piece before starting the next.
+A result with `next` needs you: do what it says, and ask the user only where it
+says so. The exit code is then 2. If you must see code, use `doljabi diff ID PATH`.
 
-If an agent needs an API key, run `$D key web AGENT`, with the
-agent's name so that the right variable is set. It opens a form in the
-user's browser; say so in one line and pass on the URL in case it did not open.
-Then run `$D key wait AGENT`, which returns once the key is saved, and carry on.
-A key its vendor rejects is not saved; the form asks again. If a worker later
-fails with an authentication error, open the form again rather than retrying.
-If `doctor` lists an agent under `needs_choice`, ask the user that question before
-using it and record the answer with `$D key use`; it is asked only once.
-Never ask for a key in the chat. If one is pasted anyway, pipe it to
-`$D key set AGENT`, do not repeat it, and say that it stays in the history.
+## More
 
-## 2. Dispatch
-
-Workers see nothing of this conversation. Write a spec to a scratch file outside
-the repository: the goal, the files the worker owns, what it must not touch,
-facts and constraints you already know, and what done means. Point to files
-instead of quoting them; the worker can read.
-
-```bash
-$D start /tmp/spec.md --agent codex --title "Parser errors" --verify "npm ci && npm test" --fixes 2 --wait
-$D start /tmp/question.md --agent claude --title "Auth options" --read-only --wait
-```
-
-- `--verify` runs in the worktree after the worker ends, with the user's
-  permissions and no sandbox. Always give one if the project has a check. A new
-  worktree lacks ignored files such as `node_modules`, so include setup.
-- `--fixes N` returns a failed check to the worker up to N times without you.
-- `--wait` returns the result in the same call. For parallel workers leave it
-  out, then call `$D wait` until nothing is `running`: it returns as soon as one
-  ends, and gives each result once.
-- Waiting must cost you nothing. Work can take hours, so run commands with
-  `--wait`, and `$D wait`, in the background if your host tells you when a
-  command ends; then end your turn. Otherwise give them the longest time limit
-  your host allows. If one is cut off, the worker goes on: call `$D wait` again.
-  Never poll `status`, and do not comment on progress in between.
-- A worker may take as long as it needs. It is stopped only after 30 minutes
-  without any output; raise `--timeout SECONDS` for a check that stays silent longer.
-- `claude`, `glm` and `deepseek` have no shell, so `--verify` is their only test.
-- `$D probe AGENT [TEXT]` lists model names for `--model`.
-- Pass on any `warnings`.
-
-With the first `start`, tell the user once, with real paths, that
-`cd <repository> && python3 <absolute path of this skill>/scripts/doljabi.py watch`
-shows the workers live. It is optional. Never run it yourself: it does not return.
-
-## 3. Read the result
-
-The result has the report, the check's exit code and the diff stat. You need no
-`show` after it.
-
-| status | action |
+| To | Run |
 |---|---|
-| `done` | review it; for a question, answer the user |
-| `verify_failed` | `$D send ID --wait`: the output of the check is added by itself |
-| `failed` | read `error`; fix the cause (for example `--model`), then `send` a message |
-| `timeout`, `stopped`, `lost` | look at the worktree, then `send` or `clean` |
+| ask a question or get a second opinion | `start --read-only --wait`; `report` is the answer, say whose it is |
+| do independent tasks at once | in one command: each `start` without `--wait`, then one `wait` |
+| do tasks that build on each other | `start … --wait && start … --wait`, which stops when one needs you |
+| change or continue a task, even a merged one | `send ID "…" --wait`; the worker still knows everything |
+| review the user's own changes | `review --about "what they are for" --wait` |
+| let the user look before the merge | `start … --no-merge --wait`, later `merge ID` |
+| choose a model | `--model NAME`; `probe AGENT` lists them |
+| save an API key | `key web AGENT --wait`; say that a form opens in the browser |
+| show the user the work live | `watch --open` |
+| see which agents can be used | `doctor` |
 
-A report is a claim; the check, the review and the diff are evidence. Verify a
-claim yourself only if you will act on it and nothing else covers it, and then
-read those lines, not the whole file. When you pass on findings you did not
-verify, say whose they are. Use `$D diff ID PATH...` for the files that matter.
+Never ask for a key in the chat. If one is pasted anyway, pipe it to
+`key set AGENT`, do not repeat it, and say that it stays in the history.
 
-`$D send ID message.md --wait` continues the same session, also for questions.
-
-## 4. Review by a different vendor
-
-```bash
-$D review t1 --wait                  # picks a ready reviewer; or --agent kimi
-$D send t1 --findings 1,3 --wait     # or: all; add a message file if needed
-```
-
-Judge the findings and send only the valid ones, by number. Every `send` makes a
-new commit, which needs a new review. After 3 rounds without a pass, stop and
-bring the disagreement to the user. If `cross_vendor` is unknown, compare the two
-models yourself, and pick another reviewer if one vendor made both.
-
-## 5. Merge
-
-If the check and the review both passed, run `$D merge ID` without asking; it is
-a local merge commit and also removes the worktree. Ask first if there was no
-check, or if the user wanted to see the work before it is merged. Follow `next`
-in the output: pieces that pass alone can break together. Finally tell the user
-in a few lines what changed, the check result and the verdict.
-
-Run `$D clean ID` for questions and abandoned tasks. Use `--skip-review` or
-`clean --discard` only when the user explicitly agrees. Never push unless asked.
+With the first task, tell the user once that they can ask to see the work live.
+If they do, run `doljabi watch --open`, which opens a window for them. Never run
+`watch` without `--open`: it does not return.
 
 ## Limits you must keep
 
+- `--skip-review`, `--no-review` and `--discard` only when the user agrees.
+  Never push unless asked.
 - Run only the official CLIs through this script. Never read, copy or pass on
   any stored login, and never patch a CLI or use one as a raw model proxy.
 - Do not rotate accounts or evade a usage limit. If one is hit, tell the user.

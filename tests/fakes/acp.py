@@ -51,15 +51,22 @@ for line in sys.stdin:
         res = {
             "protocolVersion": 1,
             "agentCapabilities": {"loadSession": True},
-            "authMethods": [{"id": "cached_token"}],
+            "authMethods": [
+                {"id": "browser", "type": "terminal"},
+                {"id": "cached_token"},
+                {"id": "by-key", "type": "env_var", "vars": [{"name": "MCODE_PROVIDER_API_KEY"}]},
+            ],
         }
     elif m["method"] == "authenticate":
-        authed = True
+        authed = p["methodId"] != "browser"
     elif m["method"] in ("session/new", "session/load"):
         if not authed:
             out({"id": m["id"], "error": {"code": -32000, "message": "Authentication required"}})
             continue
         if m["method"] == "session/load":
+            if "FAKE_LOST" in os.environ:
+                out({"id": m["id"], "error": {"code": -32002, "message": "Resource not found: s1"}})
+                continue
             say("OLD HISTORY")
         res = {
             "sessionId": "s1",
@@ -93,7 +100,7 @@ for line in sys.stdin:
                     say("escaped ")
                 except OSError:
                     say("blocked ")
-            for _ in range(7 if "THINK" in t else 0):
+            for _ in range(4 if "THINK" in t else 0):
                 time.sleep(0.5)
                 say("hm ")
             if "SHELL" in t:

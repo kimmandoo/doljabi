@@ -4,17 +4,120 @@ import contextlib
 import functools
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-from .common import Fail
-from .config import active_keys, codex_models, is_key, key_file, secret, spec_of
+from .common import Fail, git
+from .config import (
+    active_keys,
+    codex_models,
+    credentials,
+    key_file,
+    key_names,
+    need_agent,
+    registry,
+    reviewers,
+    secret,
+    spec_of,
+)
 from .prompts import VERDICT_FORMAT, VERDICT_SCHEMA
 
 MAX_ARG = 120_000  # bytes; Linux limits one argument to 128 KiB
 ACP_CLIENT = str(Path(__file__).resolve().parent / "acp.py")
+# Whose model runs the lead, by the variables its tool shell sets.
+HOSTS = {
+    "ANTIGRAVITY": "google",
+    "AGY_": "google",
+    "JETSKI": "google",
+    "CLAUDECODE": "anthropic",
+    "CODEX_SANDBOX": "openai",
+    "CODEX_THREAD_ID": "openai",
+}
+
+
+def host_vendor():
+    return next((vendor for k in os.environ for prefix, vendor in HOSTS.items() if k.startswith(prefix)), None)
+
+
+@functools.lru_cache(None)
+def signed_out(agent):
+    """Whether the CLI itself says that nobody is signed in. False if it cannot tell."""
+    spec, b = need_agent(agent)
+    if not spec.get("sign_in") or active_keys(spec):
+        return False
+    try:
+        r = subprocess.run(
+            [b, *spec["status"]],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=20,
+            env=child_env({"agent": agent}),
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode != 0 and bool(re.search(rb'not logged in|"loggedIn": ?false', r.stdout + r.stderr, re.I))
+
+
+def how_to_sign_in(agent):
+    """What the user can do to let this agent in."""
+    spec, b = need_agent(agent)
+    ways = [
+        f"run {b} {' '.join(spec['sign_in'])}, which opens the user's browser"
+        if spec.get("sign_in")
+        else f"let the user sign in with the {spec['command'][0]} CLI"
+    ]
+    if key_names(spec)[1]:
+        ways.append(f"key web {agent} --wait for an API key")
+    held = [n for n in credentials(os.environ) if n not in child_env({"agent": agent})]
+    if held:
+        ways.append(f"key use {agent} NAME to let it have {' or '.join(held)} from the environment")
+    return ", or ".join(ways)
+
+
+def ready(agent):
+    """An agent that can start right away; the reason as Fail if not."""
+    spec, b = need_agent(agent)
+    if signed_out(agent):
+        raise Fail(f"{agent} is signed out; {how_to_sign_in(agent)}")
+    return spec, b
+
+
+def candidates(names, avoid=None):
+    """Those of the agents that can start right away, without the ones whose vendor is to be avoided."""
+    out = []
+    for x in names:
+        if x in registry() and (not avoid or spec_of(x).get("vendor") != avoid):
+            with contextlib.suppress(Fail):
+                ready(x)
+                out.append(x)
+    return out
+
+
+def reviewer_choices(t):
+    """Who may review unless someone is named: never the author, nor another agent of its vendor."""
+    others = candidates(reviewers(), t.get("vendor"))
+    if t["kind"] == "review":  # the user's own changes; the agent of the task is a reviewer already
+        return others or candidates(reviewers())
+    return [x for x in others if x != t["agent"]]
+
+
+def agent_fields(st, agent, model=None):
+    """Task fields that depend on which agent runs it."""
+    spec, b = ready(agent)
+    common = git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=st.repo)
+    return {
+        "agent": agent,
+        "type": spec["type"],
+        "vendor": spec.get("vendor"),
+        "bin": b,
+        "model": model or spec.get("model"),
+        "guarded": can_guard(spec),
+        "hide_keys": can_hide_keys(spec),
+        "protect": [str(st.repo), str(Path(common).resolve()), str(st.root)],
+    }
 
 
 def hide_keys():
@@ -75,7 +178,8 @@ def child_env(t=None, state=None):
         drop += ("ANTHROPIC_", "CLAUDE_")
     env = {k: v for k, v in os.environ.items() if not k.startswith(drop)}
     if t:  # no agent sees a key meant for another; the user's own checks see everything
-        env = {k: v for k, v in env.items() if not is_key(k) or k in spec.get("login_env", [])}
+        held = set(credentials(env)) - set(spec.get("login_env", []))
+        env = {k: v for k, v in env.items() if k not in held}
     for k, v in spec.get("env", {}).items():
         env[k] = secret(v[1:]) if v.startswith("$") else v
     for k in active_keys(spec):
@@ -86,11 +190,10 @@ def child_env(t=None, state=None):
     return env
 
 
-def command(t, d):
+def command(t, d, prompt):
     """(argv, stdin text) for one attempt."""
     n, write, resume, model = t["attempt"], t["kind"] == "work", t.get("session"), t.get("model")
     spec = spec_of(t["agent"])
-    prompt = (d / f"prompt-{n}.txt").read_text()
     if t["kind"] == "review" and t["type"] in ("acp", "exec"):
         prompt += VERDICT_FORMAT + json.dumps(VERDICT_SCHEMA)
     if t["type"] == "acp":
@@ -105,6 +208,7 @@ def command(t, d):
                 "write": write,
                 "shell": write and bool(spec.get("shell")),
                 "plan": not write and not guard(t),
+                "read": [str(d)] if t["kind"] == "review" else [],
                 "auth": spec.get("auth", []),
             }
         )
@@ -154,18 +258,19 @@ def command(t, d):
     ]
     if model:
         argv += ["--model", model]
-    if t["kind"] == "review":
-        argv += ["--json-schema", json.dumps(VERDICT_SCHEMA)]
+    if t["kind"] == "review":  # a long diff waits in d; a reviewer has no tool that could write there
+        argv += ["--add-dir", str(d), "--json-schema", json.dumps(VERDICT_SCHEMA)]
     return argv + (["--resume", resume] if resume else []), prompt
 
 
 def parse(t, d):
-    """Read the attempt's event stream into (session, report, verdict, error)."""
+    """What the output of an attempt says: session, report, verdict, error, and whether the agent got to work at all."""
     n = t["attempt"]
-    session, report, verdict, error, finished = t.get("session"), "", None, None, False
+    session, report, verdict, error, finished, begun = t.get("session"), "", None, None, False, False
     if t["type"] == "exec":
         report = (d / f"events-{n}.jsonl").read_text(errors="replace").strip()
-        return None, report, find_verdict(report), None if report else "agent printed nothing"
+        error = None if report else "agent printed nothing"
+        return {"session": None, "report": report, "verdict": find_verdict(report), "error": error, "begun": True}
     with open(d / f"events-{n}.jsonl", errors="replace") as f:
         for line in f:
             try:
@@ -176,6 +281,7 @@ def parse(t, d):
                 continue
             kind = e.get("type")
             if t["type"] == "codex":
+                begun |= kind != "error"
                 if kind == "thread.started":
                     session = e.get("thread_id") or session
                 elif kind == "item.completed" and (e.get("item") or {}).get("type") == "agent_message":
@@ -186,7 +292,7 @@ def parse(t, d):
                     error = (e.get("error") or {}).get("message") or "turn failed"
             elif t["type"] == "acp":
                 if kind == "session":
-                    session = e["id"]
+                    session, begun = e["id"], True
                 elif kind == "error":
                     error = e["message"]
                 elif kind == "result":
@@ -194,6 +300,7 @@ def parse(t, d):
                     if e["stop"] != "end_turn":
                         error = f"agent stopped early: {e['stop']}"
             else:
+                begun |= kind != "result"
                 session = e.get("session_id") or session
                 if kind == "result":
                     finished = True
@@ -210,10 +317,10 @@ def parse(t, d):
             with contextlib.suppress(ValueError):
                 verdict = json.loads(report)
         if error and "model" in error and "not supported" in error:
-            error += " | Retry with --model. Listed for this login: " + ", ".join(codex_models())
+            error += " | Listed for this login: " + ", ".join(codex_models())
     if not finished and not error:
         error = "agent ended without a completion event"
-    return session, report, verdict, error
+    return {"session": session, "report": report, "verdict": verdict, "error": error, "begun": begun}
 
 
 def find_verdict(text):
@@ -231,10 +338,35 @@ def find_verdict(text):
     return found
 
 
-def valid_verdict(v):
-    return (
+def verdict_of(v):
+    """The verdict in its final form, or None if it is not usable."""
+    if not (
         isinstance(v, dict)
         and v.get("verdict") in ("PASS", "NEEDS_FIX")
         and isinstance(v.get("findings"), list)
         and all(isinstance(f, dict) and f.get("severity") in ("blocker", "major", "minor") for f in v["findings"])
-    )
+    ):
+        return None
+    found = [{k: str(f.get(k) or "") for k in ("severity", "location", "problem", "fix")} for f in v["findings"]]
+    summary = str(v.get("summary") or "")
+    if v["verdict"] == "NEEDS_FIX" and not found:
+        found = [{"severity": "major", "location": "", "problem": summary or "no reason given", "fix": ""}]
+    bad = v["verdict"] == "NEEDS_FIX" or any(f["severity"] != "minor" for f in found)
+    return {"verdict": "NEEDS_FIX" if bad else "PASS", "summary": summary, "findings": found}
+
+
+def diagnose(t, error):
+    """(whether simply trying again can help, what the lead can do) after an agent failed."""
+    me, agent = t["id"], t["agent"]
+    says = functools.partial(re.search, string=error, flags=re.I)
+    if says(
+        r"usage limit|rate.?limit|quota|too many requests|\b429\b|out of credit|credit balance|insufficient.{0,20}balance"
+    ):
+        return False, f"a usage limit is reached: tell the user; send {me} --agent OTHER hands the task over"
+    if says(r"unauthori[sz]ed|authenticat|not logged in|please (log|sign) ?in|sign in|api.?key|credentials|\b401\b"):
+        return False, f"{how_to_sign_in(agent)}; then send {me}"
+    if says(
+        r"model.{0,60}(not (found|supported|available|exist)|unknown|invalid|does not exist)|(unknown|invalid) model|model selection"
+    ):
+        return False, f"probe {agent} lists its models; then send {me} --model NAME"
+    return "refusal" not in error, f"send {me} lets it continue"

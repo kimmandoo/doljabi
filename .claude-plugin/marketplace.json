@@ -1,0 +1,14 @@
+{
+  "name": "doljabi",
+  "owner": {
+    "name": "kimmandoo",
+    "url": "https://github.com/kimmandoo"
+  },
+  "plugins": [
+    {
+      "name": "doljabi",
+      "source": "./",
+      "description": "Delegate work to other vendors' coding agents, with checks and cross-vendor review before merge."
+    }
+  ]
+}

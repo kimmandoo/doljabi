@@ -22,7 +22,8 @@ from .common import Fail
 from .config import check_key_name, key_file, key_users
 from .keycheck import BadKey, save_key
 
-TIMEOUT = 600  # seconds the form stays open
+TIMEOUT = 3600  # seconds the form stays open; whoever has no key yet must create an account first
+TEXT_BROWSERS = ("w3m", "lynx", "links", "elinks", "www-browser")  # useless without a terminal
 
 TEXT = {
     "en": {
@@ -132,7 +133,10 @@ def open_browser(url):
             argv = [shell, "-NoProfile", "-NonInteractive", "-Command", f"Start-Process '{url}'"]
             if subprocess.run(argv, timeout=20, **quiet).returncode == 0:
                 return True
-    if sys.platform != "darwin" and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+    # Editors with a remote connection set BROWSER to a helper that opens the page on the user's own computer.
+    helper = os.path.basename((os.environ.get("BROWSER") or "").split(os.pathsep)[0].split(" ")[0])
+    display = os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY") or (helper and helper not in TEXT_BROWSERS)
+    if sys.platform != "darwin" and not display:
         return False  # webbrowser could start a text browser in the agent's terminal
     code = f"import sys, webbrowser; sys.exit(not webbrowser.open({url!r}))"
     with contextlib.suppress(OSError, subprocess.TimeoutExpired, webbrowser.Error):
@@ -140,11 +144,11 @@ def open_browser(url):
     return False
 
 
-def start(name):
+def start(name, agent=None):
     """Run the form in a detached process and return its URL."""
     check_key_name(name)
     p = subprocess.Popen(
-        [sys.executable, os.path.abspath(sys.argv[0]), "_keyserver", name],
+        [sys.executable, os.path.abspath(sys.argv[0]), "_keyserver", name, agent or ""],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
@@ -157,10 +161,10 @@ def start(name):
     return json.loads(line)["url"]
 
 
-def wait(name, timeout):
+def wait(name, timeout=None):
     """'saved', 'unchecked' if it was saved untested, 'closed' without a key, or 'open' if the timeout came first."""
     check_key_name(name)
-    end = time.time() + timeout
+    end = time.time() + (timeout or 10 * TIMEOUT)
     try:
         f = open(marker(name))
     except FileNotFoundError:
@@ -180,7 +184,7 @@ def wait(name, timeout):
             time.sleep(0.3)
 
 
-def serve(name):
+def serve(name, agent=None):
     """Print one JSON line with the URL, then wait for a single submission."""
     check_key_name(name)
     path = f"/{secrets.token_urlsafe(16)}"
@@ -267,7 +271,7 @@ def serve(name):
                 if done.is_set():
                     return self.page(404, "gone", lambda text, _: f"<h1>{text['closed']}</h1>")
                 try:
-                    checked = save_key(name, value)
+                    checked = save_key(name, value, agent)
                 except BadKey as e:
                     return self.form(400, e.problem, name=name, **e.values)
                 except OSError as e:

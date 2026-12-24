@@ -12,8 +12,8 @@ from .common import Fail, git
 
 
 class Store:
-    def __init__(self):
-        r = git("rev-parse", "--show-toplevel", cwd=os.getcwd(), check=False)
+    def __init__(self, where=None):
+        r = git("rev-parse", "--show-toplevel", cwd=where or os.getcwd(), check=False)
         if r.returncode:
             raise Fail("run this inside a git repository")
         self.repo = Path(r.stdout.strip())
@@ -42,12 +42,18 @@ class Store:
             t = read_task(d)
             if t["status"] == "running":
                 t["status"] = "lost"
-                t["error"] = "supervisor exited without a result; inspect the worktree, then send or clean"
+                t["error"] = "its supervisor was killed, for example by a restart of the computer"
+                t["next"] = go_on_hint(t)
         return t
 
     def all(self):
         ids = [p.parent.name for p in (self.root / "tasks").glob("t*/task.json")]
         return [self.load(i) for i in sorted(ids, key=lambda s: int(s[1:]))]
+
+
+def go_on_hint(t):
+    """How to take up a task that was interrupted."""
+    return "run the review again" if t["kind"] == "review" else f"send {t['id']} lets it continue"
 
 
 def read_task(d):

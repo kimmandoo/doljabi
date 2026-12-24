@@ -3,13 +3,30 @@
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
+import subprocess
 import sys
 import time
 import unicodedata
 from collections import deque
+from pathlib import Path
 
+from .common import Fail
+
+ENTRY = str(Path(__file__).resolve().parent.parent / "doljabi.py")
+# How each terminal is told to run a command in a new window.
+TERMINALS = (
+    ("x-terminal-emulator", "-e"),
+    ("gnome-terminal", "--"),
+    ("konsole", "-e"),
+    ("xfce4-terminal", "-x"),
+    ("kitty",),
+    ("alacritty", "-e"),
+    ("wezterm", "start", "--"),
+    ("xterm", "-e"),
+)
 BACKLOG = 5  # events shown for a task that was already running
 QUIET = 15  # seconds without output before we say so
 ESCAPES = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-_])")
@@ -35,6 +52,12 @@ PLAIN = {
     "start": "*", "check": "?", "ok": "+", "bad": "x", "refused": "!",
     "run": "$", "read": "<", "edit": ">", "say": ":", "tool": "-",
 }  # fmt: skip
+WHY = {
+    "verify_failed": "the check failed",
+    "needs_fix": "the reviewer found problems",
+    "conflict": "the branch has changed",
+    "failed": "interrupted",
+}
 TOOLS = {
     "Read": "read", "Glob": "read", "Grep": "read", "Edit": "edit", "Write": "edit",
     "read": "read", "search": "read", "edit": "edit", "delete": "edit", "move": "edit", "execute": "run",
@@ -131,6 +154,8 @@ class Tail:
                 data = f.read()
         except FileNotFoundError:
             return []
+        if not data and os.path.getsize(self.path) < self.pos:  # started over with a new session
+            self.pos = 0
         data = data[: data.rfind(b"\n") + 1]
         self.pos += len(data)
         return data.decode(errors="replace").splitlines()
@@ -187,63 +212,91 @@ class View:
 
     def refresh(self):
         for t in self.st.all():
-            key = (t["id"], t["attempt"])
+            key = (t["id"], t.get("run"))
             if key not in self.seen:
                 self.seen.add(key)
                 if self.first and t["status"] != "running":
                     continue
-                for old in [k for k in self.tasks if k[0] == t["id"]]:  # the worker went on to fix a failed check
-                    w = self.tasks.pop(old)
-                    self.follow(w["t"], w)
-                    self.log(t, "bad", "checks failed; the worker is fixing it", "yellow")
-                d, n = self.st.dir(t["id"]), t["attempt"]
                 self.tasks[key] = {
-                    "events": Tail(d / f"events-{n}.jsonl"),
-                    "checks": Tail(d / f"verify-{n}.log"),
+                    "part": None,
+                    "stage": "starting",
                     "now": ("more", "starting"),
                     "at": t["started"],
-                    "stage": {"work": "working", "review": "reviewing"}.get(t["kind"], "answering"),
+                    "reviews": t.get("old_reviews", 0),
                 }
-                again = f" (attempt {n})" if n > 1 else ""
+                again = " (continued)" if (t.get("run") or 1) > 1 else ""
                 self.log(t, "start", f"{t['kind']}: {t['title']}{again}", self.hue(t), "bold")
             if key in self.tasks:
-                self.follow(t, self.tasks[key])
+                w = self.tasks[key]
+                self.follow(t, w)
                 if t["status"] != "running":
                     self.finish(t)
                     del self.tasks[key]
         self.first = False
 
+    def enter(self, t, w, part):
+        """Show the step that a task has moved on to, and read that step's output from now on."""
+        phase, n, who = part
+        d, old = self.st.dir(t["id"]), w["part"]
+        w.update(part=part, kind=t["type"], tail=None, at=time.time(), now=("more", "starting"))
+        if phase == "queued":
+            w.update(stage="waiting", now=("more", "for a free place"))
+        elif phase == "check":
+            w.update(
+                stage="checking", kind="exec", tail=Tail(d / f"verify-{n}.log"), now=("run", clean(t["verify_cmd"]))
+            )
+            self.log(t, "check", f"checks: {t['verify_cmd']}", "yellow", "bold")
+        elif phase == "review":
+            r = t["reviewing"]
+            w.update(stage=f"review by {r['agent']}", kind=r["type"], tail=Tail(d / who / "events-1.jsonl"))
+            self.log(t, "check", f"review by {r['agent']}", "yellow", "bold")
+        elif phase == "merge":
+            w.update(stage="merging", now=("run", f"into {t['onto']}"))
+        else:
+            w.update(stage="working" if t["kind"] == "work" else "answering", tail=Tail(d / f"events-{n}.jsonl"))
+            if old and n > old[1]:
+                self.log(t, "bad", f"{WHY.get(t.get('why'), 'sent back')}; the worker goes on", "yellow")
+
     def follow(self, t, w):
+        part = (t.get("phase"), t["attempt"], (t.get("reviewing") or {}).get("dir"))
+        self.read(t, w)
+        for r in (t.get("reviews") or [])[w["reviews"] :]:
+            w["reviews"] += 1
+            good = r["verdict"] == "PASS"
+            text = f"{r['by']}: {r['verdict'].replace('_', ' ').lower()}. {r.get('summary') or ''}"
+            self.log(t, "ok" if good else "bad", text, "green" if good else "yellow")
+        if part != w["part"]:
+            self.enter(t, w, part)
+            self.read(t, w)
+
+    def read(self, t, w):
         w["t"] = t
-        lines = w["events"].read()
+        lines = w["tail"].read() if w.get("tail") else []
+        if not lines:
+            return
+        w["at"] = time.time()
+        if w["stage"] == "checking":  # its lines only show in the panel; a test run can print thousands
+            w["now"] = next((("say", c) for c in map(clean, reversed(lines)) if c), w["now"])
+            return
         found = [
             (mark, clean(text or "").replace(t["cwd"] + "/", ""))
             for line in lines
-            for mark, text in describe(t["type"], line)
+            for mark, text in describe(w["kind"], line)
         ]
         found = [x for x in found if x[1]]
         for mark, text in found[-BACKLOG:] if self.first else found:
             self.log(t, mark, text, "yellow" if mark == "refused" else self.hue(t), "" if mark == "say" else "dim")
-        if lines:
-            w["at"] = time.time()
         if found:
             w["now"] = found[-1]
-        if t.get("phase") == "verify" and w["stage"] != "checking":
-            w.update(stage="checking", now=("run", clean(t["verify_cmd"])), at=time.time())
-            self.log(t, "check", f"checks: {t['verify_cmd']}", "yellow", "bold")
-        checks = w["checks"].read()
-        if checks:
-            w["at"] = time.time()
-            w["now"] = next((("say", c) for c in map(clean, reversed(checks)) if c), w["now"])
 
     def finish(self, t):
-        good = t["status"] in ("done", "merged", "cleaned")
+        good = t["status"] in ("done", "merged", "cleaned") and not t.get("next")
         parts = [f"{t['status'].replace('_', ' ')} in {clock((t.get('ended') or time.time()) - t['started'])}"]
-        if t.get("verify"):
+        if (t.get("verify") or {}).get("sha") == t["sha"]:
             parts.append(f"checks {'passed' if t['verify']['exit'] == 0 else 'failed'}")
-        if t.get("review"):
-            good = good and t["review"]["verdict"] == "PASS"
-            parts.append(f"verdict {t['review']['verdict']}")
+        if t.get("reviews"):
+            good = good and (t["status"] == "merged" or t["reviews"][-1]["verdict"] == "PASS")
+            parts.append(f"verdict {t['reviews'][-1]['verdict']}")
         if t.get("error"):
             parts.append(t["error"])
         mark, color = ("ok", "green") if good else ("bad", "red")
@@ -341,5 +394,45 @@ class View:
                 sys.stdout.flush()
 
 
+def windows(repo, command):
+    """Ways to open the command where the user can see it, the least surprising first."""
+    if os.environ.get("TMUX") and shutil.which("tmux"):
+        yield ["tmux", "split-window", "-h", "-d", "-c", repo, shlex.join(command)]
+    distro = os.environ.get("WSL_DISTRO_NAME")
+    if distro:
+        wsl = ["wsl.exe", "-d", distro, "--cd", repo, "--exec", *command]
+        if shutil.which("wt.exe"):
+            yield ["wt.exe", "-w", "new", *wsl]
+        cmd = shutil.which("cmd.exe") or "/mnt/c/Windows/System32/cmd.exe"
+        if os.path.exists(cmd):
+            yield [cmd, "/c", "start", "doljabi", *wsl]
+    elif os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        yield from ([*t, *command] for t in TERMINALS if shutil.which(t[0]))
+
+
+def open_window(repo, ascii_only):
+    # The new window does not inherit our environment everywhere, and must look at the same records.
+    state = os.environ.get("XDG_STATE_HOME")
+    command = ["env", f"XDG_STATE_HOME={state}"] if state else []
+    command += [sys.executable, ENTRY, "watch", *(["--ascii"] if ascii_only else [])]
+    for argv in windows(repo, command):
+        # Windows programs complain about a Linux working directory.
+        cwd = "/mnt/c" if ".exe" in argv[0] and os.path.isdir("/mnt/c") else repo
+        quiet = subprocess.DEVNULL
+        try:
+            p = subprocess.Popen(argv, cwd=cwd, stdin=quiet, stdout=quiet, stderr=quiet, start_new_session=True)
+            if p.wait(3) == 0:
+                return {"opened": True}
+        except subprocess.TimeoutExpired:  # this terminal stays in the foreground
+            return {"opened": True}
+        except OSError:
+            pass
+    raise Fail(
+        f"no window could be opened; give the user this command: cd {shlex.quote(repo)} && {shlex.join(command)}"
+    )
+
+
 def cmd_watch(st, a):
+    if a.open:
+        return open_window(str(st.repo), a.ascii)
     View(st, a.ascii).run()

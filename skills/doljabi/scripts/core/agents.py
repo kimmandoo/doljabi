@@ -7,8 +7,11 @@ vendor   who made the model; None when the CLI can route to many vendors.
 env      extra variables; "$NAME" copies NAME from the user's environment or key file.
 keys     optional API key variables: saved ones are passed on, exported ones only if the user picks them.
 login_env  variables that carry the CLI's own login, so they stay.
+status   arguments that make the CLI say whether someone is signed in; sign_in: those that start its own sign-in.
 """
 
+# A well-known variable that people name when they mean another agent's key.
+MEANT_FOR = {"OPENAI_API_KEY": "codex"}
 # Where a person creates each key; shown as a link on the key form.
 KEY_PAGES = {
     "ZAI_API_KEY": "https://z.ai/manage-apikey/apikey-list",
@@ -59,6 +62,8 @@ AGENTS = {
         "command": ["codex"],
         "npm": "@openai/codex",
         "keys": ["CODEX_API_KEY"],
+        "status": ["login", "status"],
+        "sign_in": ["login"],
     },
     "claude": {
         "type": "claude",
@@ -67,6 +72,8 @@ AGENTS = {
         "npm": "@anthropic-ai/claude-code",
         "keys": ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"],
         "login_env": ["CLAUDE_CODE_OAUTH_TOKEN"],
+        "status": ["auth", "status"],
+        "sign_in": ["auth", "login"],
     },
     # Models from vendors that document Claude Code as a supported client.
     "glm": claude_compatible("zai", "https://api.z.ai/api/anthropic", "$ZAI_API_KEY", "glm-5.4[1m]"),

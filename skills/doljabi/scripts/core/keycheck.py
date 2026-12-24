@@ -6,8 +6,9 @@ import re
 import urllib.error
 import urllib.request
 
+from .agents import MEANT_FOR
 from .common import Fail
-from .config import check_key_name, key_names, key_users, registry, set_key
+from .config import check_key_name, choose, find_bin, getters, key_names, key_users, registry, set_key, spec_of
 
 TIMEOUT = 8  # seconds
 BEARER = ("Authorization", "Bearer ")
@@ -34,27 +35,34 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None  # a redirect must not carry the key to another host
 
 
-def key_name(text):
-    """The variable for an agent such as glm, or the variable itself. One that no agent reads is refused."""
+def target(text):
+    """(agent, variable) for an agent such as glm; (None, variable) for a variable some installed agent reads."""
     spec = registry().get(text)
-    if spec:
-        names = sum(key_names(spec), [])
-        if not names:
-            raise Fail(f"{text} takes no API key here; sign in with its own CLI")
-        return names[0]
-    known_name(text)
-    return text
+    if not spec:
+        known_name(text)
+        return None, text
+    names = sum(key_names(spec), [])
+    if not names:
+        raise Fail(f"{text} takes no API key here; sign in with its own CLI")
+    if not find_bin(text, spec):
+        raise Fail(f"{text} is not installed, so it could not use the key yet")
+    return text, names[0]
 
 
 def known_name(name):
-    """A key saved under a misspelled name would never reach an agent."""
+    """A key saved under a wrong name would never reach an agent."""
     check_key_name(name)
-    if not key_users(name):
-        names = sorted({n for spec in registry().values() for n in sum(key_names(spec), [])})
-        close = difflib.get_close_matches(name.upper(), names, 1, 0.5)
-        raise Fail(
-            f"no agent reads {name}. " + (f"Did you mean {close[0]}?" if close else f"Known: {', '.join(names)}")
-        )
+    users = key_users(name)
+    if any(find_bin(x, spec_of(x)) for x in users):
+        return
+    meant = MEANT_FOR.get(name)
+    if meant and find_bin(meant, spec_of(meant)):
+        raise Fail(f"no installed agent reads {name}. If it is for {meant}, use key web {meant}")
+    if users:
+        raise Fail(f"{name} is read only by {', '.join(users)}, which is not installed")
+    names = sorted({n for spec in registry().values() for n in sum(key_names(spec), [])})
+    close = difflib.get_close_matches(name.upper(), names, 1, 0.5)
+    raise Fail(f"no agent reads {name}. " + (f"Did you mean {close[0]}?" if close else f"Known: {', '.join(names)}"))
 
 
 def tidy(name, text):
@@ -92,7 +100,7 @@ def accepted(name, value):
     return None
 
 
-def save_key(name, text):
+def save_key(name, text, agent=None):
     """Save a key unless it is wrong. True if its vendor confirmed it, None if that could not be checked."""
     known_name(name)
     value = tidy(name, text)
@@ -100,4 +108,15 @@ def save_key(name, text):
     if ok is False:
         raise BadKey("rejected", f"the vendor rejected this key for {name}; nothing was saved")
     set_key(name, value)
+    if agent and name not in spec_of(agent).get("use", [name]):
+        choose(agent, None)  # a key entered for this very agent replaces its earlier choice of the login
     return ok
+
+
+def report(name, tested):
+    """What became of a saved key. A key that no agent will use must not look like a success."""
+    now, not_now = getters(name)
+    out = {"saved": name, "tested": bool(tested), "used_by": now}
+    if not_now:
+        out["not_used_by"] = {x: f"the user chose otherwise; key use {x} {name} changes that" for x in not_now}
+    return out
