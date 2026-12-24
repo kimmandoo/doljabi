@@ -23,7 +23,7 @@
 doljabi는 Antigravity CLI, Claude Code, Codex 같은 코딩 에이전트에 설치하는 플러그인입니다. 하고 싶은 일을 말하면, 내 에이전트가 Codex, Claude Code, Kimi, GLM, DeepSeek 등에게 일을 맡깁니다. 결과는 테스트를 통과하고 다른 회사의 에이전트가 승인한 뒤에만 병합됩니다.
 
 <p align="center">
-  <img src="assets/watch.svg" width="820" alt="실시간 화면. Codex의 작업은 테스트와 Claude의 리뷰를 거쳐 병합됐고, Kimi와 Claude는 다른 두 작업을 진행하고 있습니다.">
+  <img src="assets/watch.svg" width="820" alt="실시간 화면. Kimi와 Claude가 맡은 작업이 카드로 하나씩 보이고, 카드마다 진행 단계와 최근 활동이 나옵니다. Codex의 작업은 테스트와 Claude의 리뷰를 거쳐 병합됐습니다.">
 </p>
 
 ## 특징
@@ -276,7 +276,7 @@ git branch --list 'doljabi/*' | xargs -r git branch -D
 | API 키 입력 창이 열리지 않음 | 에이전트가 알려 주는 `http://127.0.0.1:...` 링크를 여세요. 한 시간 동안 유효합니다. |
 | 작업 중에 컴퓨터가 재시작됨 | 에이전트에게 작업을 이어서 하라고 하세요. 멈춘 곳부터 계속합니다. |
 | 테스트가 30분 넘게 아무것도 출력하지 않음 | 에이전트에게 `--timeout`을 늘려 달라고 하세요. 출력이 없어도 계산 중인 명령은 두 시간까지 기다립니다. |
-| 실시간 화면의 기호가 깨져 보임 | `--ascii`를 붙이세요. 색은 `NO_COLOR=1`로 끌 수 있습니다. |
+| 실시간 화면의 기호가 깨져 보임 | 터미널에서 `watch --ascii`를 실행하세요. 색은 `NO_COLOR=1`로 끌 수 있습니다. |
 
 ## 보안
 

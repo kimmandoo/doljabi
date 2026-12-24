@@ -23,7 +23,7 @@
 doljabi is a plugin for Antigravity CLI, Claude Code, Codex and other coding agents. You say what you want done, and your agent hands the job to Codex, Claude Code, Kimi, GLM, DeepSeek or another agent. The result is merged only after your tests pass and an agent from a different vendor has approved it.
 
 <p align="center">
-  <img src="assets/watch.svg" width="820" alt="The live view. A change by Codex was tested, approved by Claude and merged, while Kimi and Claude are still working on two other tasks.">
+  <img src="assets/watch.svg" width="820" alt="The live view. Kimi and Claude each work on a task, shown as a card with its steps and latest activity. A change by Codex was tested, approved by Claude and merged.">
 </p>
 
 ## Features
@@ -276,7 +276,7 @@ git branch --list 'doljabi/*' | xargs -r git branch -D
 | The form for an API key does not open | Open the `http://127.0.0.1:...` link that your agent shows. It is valid for an hour. |
 | Your computer restarted during a task | Tell your agent to continue the task. It goes on where it stopped. |
 | A test stays silent for more than 30 minutes | Ask your agent to raise `--timeout`. A silent command that is still computing already gets two hours. |
-| Symbols look broken in the live view | Add `--ascii`. Set `NO_COLOR=1` to turn the colors off. |
+| Symbols look broken in the live view | Run `watch --ascii` in a terminal. Set `NO_COLOR=1` to turn the colors off. |
 
 ## Security
 

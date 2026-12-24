@@ -87,6 +87,7 @@ def parser():
     s.add_argument("--timeout", type=seconds, help="return after this many seconds even if some still run")
     s = add("watch", cmd_watch, "live view for a person at a terminal; runs until Ctrl-C")
     s.add_argument("--open", action="store_true", help="show it to the user in a new window, and return at once")
+    s.add_argument("--until-idle", action="store_true", help="close some minutes after the last task has ended")
     s.add_argument("--ascii", action="store_true", help="plain symbols, if your font lacks the usual ones")
     s = add("status", c.cmd_status, "list tasks")
     s.add_argument("--all", action="store_true", help="include finished ones")

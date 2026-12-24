@@ -1,15 +1,17 @@
 """Exercises the real CLI end to end with fake agent binaries."""
 
+import contextlib
+import itertools
 import json
 import os
 import pty
 import re
-import select
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -48,7 +50,9 @@ class Case(unittest.TestCase):
             "CLI": str(CLI),
             "ANTIGRAVITY_X": "secret",
         }
-        self.env.pop("DOLJABI_WORKER", None)
+        # Without these there is nowhere to open a window, so the tests leave the developer's screen alone.
+        for k in ("DOLJABI_WORKER", "TMUX", "WSL_DISTRO_NAME", "DISPLAY", "WAYLAND_DISPLAY"):
+            self.env.pop(k, None)
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.email", "t@example.com")
         self.git("config", "user.name", "t")
@@ -936,94 +940,173 @@ class Case(unittest.TestCase):
 
     # The live view
 
+    def terminal(self, *args):
+        """A live view in a terminal of 80 x 24: (process, a function that waits for a text, all output so far)."""
+        main, term = pty.openpty()
+        w = subprocess.Popen(
+            [sys.executable, str(CLI), "watch", *args], cwd=self.repo, env={**self.env, "TERM": "xterm"}, stdout=term
+        )
+        os.close(term)
+        seen = []
+
+        def drain():  # a view that nobody reads from would stand still
+            with contextlib.suppress(OSError):  # the view has ended
+                while data := os.read(main, 65536):
+                    seen.append(data.decode(errors="replace"))
+
+        reader = threading.Thread(target=drain)
+        reader.start()
+        self.addCleanup(os.close, main)
+        self.addCleanup(reader.join)
+        self.addCleanup(w.wait)
+        self.addCleanup(w.kill)
+
+        def until(text):
+            self.until(lambda: text in "".join(seen))
+
+        return w, until, seen
+
     def test_watch_shows_live_progress_and_neutralizes_escapes(self):
         script = r"printf 'step one\n\033]0;evil\007\033[2Jstep two\n'; sleep 1; echo BADWORK > b; sleep 0.6"
         self.config(mine={"type": "exec", "command": ["sh", "-c", script]})
-        main, term = pty.openpty()
-        w = subprocess.Popen(
-            [sys.executable, str(CLI), "watch"], cwd=self.repo, env={**self.env, "TERM": "xterm"}, stdout=term
-        )
-        os.close(term)
-        self.addCleanup(os.close, main)
-        self.addCleanup(w.wait)
-        self.addCleanup(w.kill)
-        seen = ""
-
-        def until(text):
-            nonlocal seen
-            end = time.time() + 15
-            while text not in seen:
-                self.assertTrue(select.select([main], [], [], max(end - time.time(), 0))[0], seen)
-                seen += os.read(main, 65536).decode(errors="replace")
-
-        until("waiting for a worker")
+        w, until, output = self.terminal()
+        until("Waiting for a worker")
         self.run_task("x y", "--verify", "echo checking; sleep 1", "--fixes", "1", agent="mine")
-        until("verdict NEEDS_FIX")
-        wanted = (
+        until("your agent decides")
+        seen = "".join(output)
+        for text in (
             "step one",
             "step two",
             "1 running",
-            "working",
-            "checks: echo checking",
-            "checks passed",
-            "codex: needs fix",
-        )
-        for text in (*wanted, "the reviewer found problems"):
+            "mine is working",
+            "running the check",
+            "echo checking; sleep 1",
+            "checking",
+            "check passed",
+            "codex: needs changes",
+            "the reviewer found problems",
+            "the reviewer wants changes",
+            "1 finished",
+        ):
             self.assertIn(text, seen)
         # What it has shown before is not repeated when the lead goes on with the task.
-        count = seen.count("codex: needs fix")
+        count = seen.count("codex: needs changes")
         self.cli("merge", "t1", "--skip-review")
-        until("merged in")
-        self.assertIn("(continued)", seen)
-        self.assertEqual(seen.count("codex: needs fix"), count)
+        until("merged into main")
+        seen = "".join(output)
+        self.assertEqual(seen.count("codex: needs changes"), count)
         self.assertNotIn("evil", seen)
         self.assertNotIn("\x1b[2J", seen)
+        self.cli("send", "t1", "go on", "--wait")
+        until("go on (continued)")
+        until("done · ")
         w.send_signal(signal.SIGINT)
-        until("\x1b[?25h")
+        until("t1 go on: done")  # stays in the terminal after the view is gone
+        self.assertIn("\x1b[?25h\x1b[?1049l", "".join(output))
         self.assertEqual(w.wait(5), 0)
 
-    def test_watch_opens_where_the_user_can_see_it(self):
+    def test_watch_without_a_terminal_prints_lines(self):
+        verdict = json.dumps({"verdict": "PASS", "summary": "fine", "findings": []})
+        slow = {"type": "exec", "vendor": "x", "command": ["sh", "-c", f"sleep 1.2; echo '{verdict}'"]}
+        self.config(reviewers=["slow"], slow=slow)
+        out = Path(self.tmp.name) / "out"
+        with open(out, "w") as f:
+            w = subprocess.Popen([sys.executable, str(CLI), "watch"], cwd=self.repo, env=self.env, stdout=f)
+        self.addCleanup(w.wait)
+        self.addCleanup(w.kill)
+        time.sleep(1)
+        self.run_task("WRITE b one")
+        self.until(lambda: "merged into main" in out.read_text())
+        self.assertNotIn("\x1b", out.read_text())
+        self.assertRegex(out.read_text(), r"(?m)^t1 codex +\S review by slow$")
+        self.assertRegex(out.read_text(), r"(?m)^t1 codex +\S slow: approved. fine$")
+
+    def opener(self):
+        """Stand-ins for the programs that open a window; each notes how it was called."""
         fake, out = Path(self.tmp.name) / "bin", Path(self.tmp.name) / "opened"
         fake.mkdir()
+        out.touch()
         for name in ("tmux", "xterm", "wt.exe"):
             (fake / name).write_text(f'#!/bin/sh\necho "{name} $*" >> {out}\n')
             (fake / name).chmod(0o755)
-        for k in ("TMUX", "WSL_DISTRO_NAME", "DISPLAY", "WAYLAND_DISPLAY"):
-            self.env.pop(k, None)
+        return f"{fake}:{self.env['PATH']}", lambda: out.read_text().splitlines()
+
+    def test_watch_opens_where_the_user_can_see_it(self):
+        path, opened = self.opener()
         error = self.cli("watch", "--open", ok=False)["error"]
         self.assertIn(f"cd {self.repo} && env XDG_STATE_HOME=", error)
-        path = f"{fake}:{self.env['PATH']}"
         for env, start in (
             ({"TMUX": "x"}, "tmux split-window"),
             ({"WSL_DISTRO_NAME": "U"}, f"wt.exe -w new wsl.exe -d U --cd {self.repo} --exec env XDG_STATE_HOME="),
         ):
             self.assertEqual(self.cli("watch", "--open", PATH=path, **env), {"ok": True, "opened": True})
-            line = out.read_text().splitlines()[-1]
-            self.assertTrue(line.startswith(start) and "doljabi.py watch" in line, line)
+            line = opened()[-1]
+            self.assertTrue(line.startswith(start) and "doljabi.py watch --until-idle" in line, line)
 
-    def test_watch_layout_fits_any_terminal(self):
+    def view(self, *args):
         sys.path.insert(0, str(CLI.parent))
         self.addCleanup(sys.path.remove, str(CLI.parent))
         from core import watch
 
-        task = {"id": "t1", "agent": "codex", "title": "한글 제목 " * 20, "started": time.time()}
-        for columns, lines in ((200, 50), (80, 24), (38, 20), (20, 5), (10, 3)):
-            size = os.terminal_size((columns, lines))
-            with mock.patch.object(watch.shutil, "get_terminal_size", return_value=size):
-                for ascii_only in (True, False):
-                    v = watch.View(None, ascii_only)
-                    v.tty = True
-                    v.tasks = {
-                        i: {"t": task, "at": 0, "stage": "working", "now": ("say", "가나다 " * 60)} for i in range(9)
-                    }
-                    v.log(task, "say", "가나다 " * 60)
-                    rows = v.panel()
-                    self.assertLess(len(rows), lines)
-                    for text in v.buf + [text for _, text in rows]:
-                        left = re.split(r"\x1b\[K", text)[0]
-                        self.assertLess(watch.cells(watch.ESCAPES.sub("", left)), max(columns, 12) + 1)
-                        if ascii_only:
-                            self.assertNotRegex(text, "[│─·…›⠋]")
+        v = watch.View(mock.Mock(repo=Path("/home/me/저장소"), **{"all.return_value": []}), *args)
+        v.tty = v.color = True
+        return watch, v
+
+    def test_watch_shows_the_command_inside_the_shell(self):
+        watch, _ = self.view()
+        for command, shown in (
+            ("/bin/bash -lc \"sed -n '1,9p' a.py\"", "sed -n '1,9p' a.py"),
+            ("npm test", "npm test"),
+            ("bash -lc 'open", "bash -lc 'open"),
+        ):
+            line = json.dumps({"type": "item.started", "item": {"type": "command_execution", "command": command}})
+            self.assertEqual(watch.describe("codex", line), [("run", shown)])
+
+    def test_window_that_opened_by_itself_closes_when_nothing_happens(self):
+        watch, v = self.view(False, True)
+        self.assertFalse(v.over())
+        v.busy = time.time() - watch.IDLE - 1
+        self.assertTrue(v.over())
+        v.tasks = {1: {}}
+        self.assertFalse(v.over())
+        v.tasks, v.until_idle = {}, False
+        self.assertFalse(v.over())
+
+    def test_watch_layout_fits_any_terminal(self):
+        steps = ["work", "check", "review", "merge"]
+        task = {"id": "t1", "agent": "codex", "kind": "work", "type": "codex", "title": "한글 제목 " * 20}
+        task.update(
+            started=time.time() - 9999, sha="s", onto="main", steps=steps, status="failed", report="가나다 " * 99
+        )
+        for size in ((200, 50), (80, 24), (60, 12), (41, 17), (38, 20), (20, 5), (10, 3), (5, 2), (1, 1)):
+            columns, lines = size
+            for ascii_only, running, ended in itertools.product((True, False), (0, 1, 3, 40), (0, 1, 30)):
+                watch, v = self.view(ascii_only)
+                w = {"t": task, "at": 0, "doing": "codex is working", "live": "가나다 " * 60, "log": []}
+                for i in range(running):
+                    phase = (*steps, "queued", "unknown")[i % 6]
+                    v.tasks[i] = {**w, "t": {**task, "phase": phase}}
+                for _ in range(ended):
+                    v.finish(task, w)
+                for _ in range(20 if running else 0):
+                    v.note(w, "say", "가나다 " * 60)
+                    v.note(w, "read", "/a/long/path" * 30, "", "dim")
+                with mock.patch.object(watch.shutil, "get_terminal_size", return_value=os.terminal_size(size)):
+                    rows = v.frame()
+                self.assertLessEqual(len(rows), max(lines - 1, 1))
+                self.assertFalse(any("\n" in x for x in rows))
+                if ascii_only:
+                    self.assertNotRegex("".join(rows), "[│─╭·…›⠋✓]")
+                for row in rows if columns > 10 else []:  # nobody works in less
+                    at = 0
+                    for tok in re.findall(r"\x1b\[[\d;]*[A-Za-z]|[^\x1b]+", row):
+                        if tok.startswith("\x1b"):
+                            to = int(tok[2:-1]) - 1 if tok.endswith("G") else at
+                            self.assertGreaterEqual(to, at, (size, row))  # nothing covers what is there already
+                            at = to
+                        else:
+                            at += watch.cells(tok)
+                    self.assertLess(at, columns, (size, row))
 
 
 if __name__ == "__main__":

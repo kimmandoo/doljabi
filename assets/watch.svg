@@ -1,94 +1,272 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 568" width="820" height="568" role="img" aria-label="The live view of doljabi with three agents at work">
-<style>text{font:14px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;fill:#e9e6dd;white-space:pre}.b{font-weight:700}.d{opacity:.62}.c31{fill:#ff8f80}.c32{fill:#7fd6a5}.c33{fill:#f2c572}.c34{fill:#8fb0ff}.c35{fill:#d9a6ea}.c36{fill:#74cfe0}</style>
-<rect x=".5" y=".5" width="819" height="567" rx="12" fill="#11162a" stroke="#2c3656"/>
-<path d="M.5 34.5h819" stroke="#2c3656"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 550" width="820" height="550" role="img" aria-label="The live view of doljabi. Two running tasks as cards with their steps, and a merged one below.">
+<style>text{font:14px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono','Liberation Mono',monospace;fill:#e9e6dd;white-space:pre}.b{font-weight:700}.d{opacity:.6}.g{fill:#7fd6a5}.y{fill:#f2c572}.c{fill:#74cfe0}path{fill:none;stroke:#46506f}</style>
+<rect x=".5" y=".5" width="819" height="549" rx="12" fill="#11162a" stroke="#2c3656"/>
+<path d="M.5 34.5h819"/>
 <circle cx="22" cy="18" r="5.5" fill="#f0533f"/><circle cx="41" cy="18" r="5.5" fill="#46506f"/><circle cx="60" cy="18" r="5.5" fill="#46506f"/>
-<text x="410" y="23" text-anchor="middle" class="d" style="font-size:13px">doljabi watch</text>
-<text x="30.4" y="58" class="b c35" textLength="67.4" lengthAdjust="spacingAndGlyphs">t1 codex</text>
-<path d="M127.4 43.5v20" stroke="#d9a6ea" stroke-width="1.6"/>
-<text x="140.0" y="58" class="c35">◆</text>
-<text x="156.9" y="58" class="b" textLength="320.3" lengthAdjust="spacingAndGlyphs">work: Accept empty input in the parser</text>
-<path d="M127.4 63.5v20" stroke="#d9a6ea" stroke-width="1.6"/>
-<text x="140.0" y="78" class="c35">$</text>
-<text x="156.9" y="78" class="d" textLength="177.0" lengthAdjust="spacingAndGlyphs">rg -n 'def parse' src</text>
-<text x="30.4" y="98" class="b c34" textLength="59.0" lengthAdjust="spacingAndGlyphs">t2 kimi</text>
-<path d="M127.4 83.5v20" stroke="#8fb0ff" stroke-width="1.6"/>
-<text x="140.0" y="98" class="c34">◆</text>
-<text x="156.9" y="98" class="b" textLength="202.3" lengthAdjust="spacingAndGlyphs">work: Cache user lookups</text>
-<path d="M127.4 103.5v20" stroke="#8fb0ff" stroke-width="1.6"/>
-<text x="140.0" y="118" class="c34">→</text>
-<text x="156.9" y="118" class="d" textLength="143.3" lengthAdjust="spacingAndGlyphs">Read src/users.ts</text>
-<text x="30.4" y="138" class="b c35" textLength="67.4" lengthAdjust="spacingAndGlyphs">t1 codex</text>
-<path d="M127.4 123.5v20" stroke="#d9a6ea" stroke-width="1.6"/>
-<text x="140.0" y="138" class="c35">✎</text>
-<text x="156.9" y="138" class="d" textLength="168.6" lengthAdjust="spacingAndGlyphs">update src/parser.py</text>
-<path d="M127.4 143.5v20" stroke="#d9a6ea" stroke-width="1.6"/>
-<text x="140.0" y="158" class="c35">✎</text>
-<text x="156.9" y="158" class="d" textLength="193.9" lengthAdjust="spacingAndGlyphs">add tests/test_empty.py</text>
-<text x="30.4" y="178" class="b c34" textLength="59.0" lengthAdjust="spacingAndGlyphs">t2 kimi</text>
-<path d="M127.4 163.5v20" stroke="#8fb0ff" stroke-width="1.6"/>
-<text x="140.0" y="178" class="c34">✎</text>
-<text x="156.9" y="178" class="d" textLength="143.3" lengthAdjust="spacingAndGlyphs">Edit src/users.ts</text>
-<text x="30.4" y="198" class="b c35" textLength="67.4" lengthAdjust="spacingAndGlyphs">t1 codex</text>
-<path d="M127.4 183.5v20" stroke="#d9a6ea" stroke-width="1.6"/>
-<text x="140.0" y="198" stroke="#f2c572" stroke-width=".7" class="c33">◇</text>
-<text x="156.9" y="198" class="b" textLength="143.3" lengthAdjust="spacingAndGlyphs">checks: pytest -q</text>
-<path d="M127.4 203.5v20" stroke="#d9a6ea" stroke-width="1.6"/>
-<text x="140.0" y="218" stroke="#f2c572" stroke-width=".7" class="c33">◇</text>
-<text x="156.9" y="218" class="b" textLength="134.9" lengthAdjust="spacingAndGlyphs">review by claude</text>
-<path d="M127.4 223.5v20" stroke="#d9a6ea" stroke-width="1.6"/>
-<text x="140.0" y="238" class="c35">→</text>
-<text x="156.9" y="238" class="d" textLength="151.7" lengthAdjust="spacingAndGlyphs">Read src/parser.py</text>
-<text x="30.4" y="258" class="b c34" textLength="59.0" lengthAdjust="spacingAndGlyphs">t2 kimi</text>
-<path d="M127.4 243.5v20" stroke="#8fb0ff" stroke-width="1.6"/>
-<text x="140.0" y="258" stroke="#f2c572" stroke-width=".7" class="c33">◇</text>
-<text x="156.9" y="258" class="b" textLength="219.2" lengthAdjust="spacingAndGlyphs">checks: npm ci &amp;&amp; npm test</text>
-<text x="30.4" y="278" class="b c36" textLength="75.9" lengthAdjust="spacingAndGlyphs">t3 claude</text>
-<path d="M127.4 263.5v20" stroke="#74cfe0" stroke-width="1.6"/>
-<text x="140.0" y="278" class="c36">◆</text>
-<text x="156.9" y="278" class="b" textLength="236.0" lengthAdjust="spacingAndGlyphs">work: Document the new flags</text>
-<text x="30.4" y="298" class="b c34" textLength="59.0" lengthAdjust="spacingAndGlyphs">t2 kimi</text>
-<path d="M127.4 283.5v20" stroke="#8fb0ff" stroke-width="1.6"/>
-<text x="140.0" y="298" class="c33">✘</text>
-<text x="156.9" y="298" textLength="303.5" lengthAdjust="spacingAndGlyphs">the check failed; the worker goes on</text>
-<text x="30.4" y="318" class="b c36" textLength="75.9" lengthAdjust="spacingAndGlyphs">t3 claude</text>
-<path d="M127.4 303.5v20" stroke="#74cfe0" stroke-width="1.6"/>
-<text x="140.0" y="318" class="c36">→</text>
-<text x="156.9" y="318" class="d" textLength="126.4" lengthAdjust="spacingAndGlyphs">Read src/cli.py</text>
-<text x="30.4" y="338" class="b c35" textLength="67.4" lengthAdjust="spacingAndGlyphs">t1 codex</text>
-<path d="M127.4 323.5v20" stroke="#d9a6ea" stroke-width="1.6"/>
-<text x="140.0" y="338" class="c32">✔</text>
-<text x="156.9" y="338" textLength="547.9" lengthAdjust="spacingAndGlyphs">claude: pass. Handles empty and blank input, and both are tested.</text>
-<path d="M127.4 343.5v20" stroke="#d9a6ea" stroke-width="1.6"/>
-<text x="140.0" y="358" class="c32">✔</text>
-<text x="156.9" y="358" class="b c32" textLength="379.3" lengthAdjust="spacingAndGlyphs">merged in 1:41 · checks passed · verdict PASS</text>
-<text x="30.4" y="378" class="b c34" textLength="59.0" lengthAdjust="spacingAndGlyphs">t2 kimi</text>
-<path d="M127.4 363.5v20" stroke="#8fb0ff" stroke-width="1.6"/>
-<text x="140.0" y="378" class="c34">✎</text>
-<text x="156.9" y="378" class="d" textLength="143.3" lengthAdjust="spacingAndGlyphs">Edit src/users.ts</text>
-<text x="30.4" y="398" class="b c36" textLength="75.9" lengthAdjust="spacingAndGlyphs">t3 claude</text>
-<path d="M127.4 383.5v20" stroke="#74cfe0" stroke-width="1.6"/>
-<text x="140.0" y="398" class="c36">✎</text>
-<text x="156.9" y="398" class="d" textLength="134.9" lengthAdjust="spacingAndGlyphs">Edit docs/cli.md</text>
-<text x="30.4" y="418" class="b c34" textLength="59.0" lengthAdjust="spacingAndGlyphs">t2 kimi</text>
-<path d="M127.4 403.5v20" stroke="#8fb0ff" stroke-width="1.6"/>
-<text x="140.0" y="418" stroke="#f2c572" stroke-width=".7" class="c33">◇</text>
-<text x="156.9" y="418" class="b" textLength="219.2" lengthAdjust="spacingAndGlyphs">checks: npm ci &amp;&amp; npm test</text>
-<path d="M22.0 453.5h16.9" stroke="#46506f"/>
-<text x="47.3" y="458" class="b" textLength="219.2" lengthAdjust="spacingAndGlyphs">doljabi · 2 running · 1 ok</text>
-<path d="M274.9 453.5h514.2" stroke="#46506f"/>
-<text x="30.4" y="478" class="c34">⠋</text>
-<text x="47.3" y="478" class="b c34" textLength="59.0" lengthAdjust="spacingAndGlyphs">t2 kimi</text>
-<text x="123.2" y="478" textLength="67.4" lengthAdjust="spacingAndGlyphs">checking</text>
-<text x="207.5" y="478" class="d" textLength="151.7" lengthAdjust="spacingAndGlyphs">Cache user lookups</text>
-<text x="747.0" y="478" class="d" textLength="33.7" lengthAdjust="spacingAndGlyphs">1:56</text>
-<text x="47.3" y="498" class="c34">›</text>
-<text x="64.2" y="498" class="d" textLength="303.5" lengthAdjust="spacingAndGlyphs">41 passed, running integration tests</text>
-<text x="30.4" y="518" class="c36">⠋</text>
-<text x="47.3" y="518" class="b c36" textLength="75.9" lengthAdjust="spacingAndGlyphs">t3 claude</text>
-<text x="140.0" y="518" textLength="59.0" lengthAdjust="spacingAndGlyphs">working</text>
-<text x="215.9" y="518" class="d" textLength="185.5" lengthAdjust="spacingAndGlyphs">Document the new flags</text>
-<text x="747.0" y="518" class="d" textLength="33.7" lengthAdjust="spacingAndGlyphs">0:43</text>
-<text x="47.3" y="538" class="c36">✎</text>
-<text x="64.2" y="538" class="d" textLength="134.9" lengthAdjust="spacingAndGlyphs">Edit docs/cli.md</text>
+<text x="410.0" y="23" text-anchor="middle" class="d" style="font-size:13px">doljabi</text>
+<text x="22.4" y="58.5" class="b c" textLength="59.0" lengthAdjust="spacingAndGlyphs">doljabi</text>
+<text x="98.3" y="58.5" class="d" textLength="33.7" lengthAdjust="spacingAndGlyphs">shop</text>
+<text x="612.5" y="58.5" class="d" textLength="185.5" lengthAdjust="spacingAndGlyphs">2 running · 1 finished</text>
+<path d="M30.9 94.0q-4.2 0 -4.2 6V104.0"/>
+<path d="M30.9 94.0h8.4"/>
+<text x="47.7" y="98.5" class="b" textLength="177.0" lengthAdjust="spacingAndGlyphs">t2 Cache user lookups</text>
+<path d="M233.2 94.0h438.4"/>
+<text x="680.0" y="98.5" class="d" textLength="92.7" lengthAdjust="spacingAndGlyphs">kimi · 1:56</text>
+<path d="M781.1 94.0h8.4"/>
+<path d="M789.6 94.0q4.2 0 4.2 6V104.0"/>
+<path d="M26.6 104.0v20"/>
+<text x="39.3" y="118.5" class="g">✓</text>
+<text x="56.1" y="118.5" textLength="33.7" lengthAdjust="spacingAndGlyphs">work</text>
+<path d="M98.3 114.0h16.9"/>
+<text x="123.6" y="118.5" class="b c" textLength="59.0" lengthAdjust="spacingAndGlyphs">⠧ check</text>
+<path d="M191.0 114.0h16.9"/>
+<text x="216.3" y="118.5" class="d" textLength="67.4" lengthAdjust="spacingAndGlyphs">○ review</text>
+<path d="M292.2 114.0h16.9"/>
+<text x="317.5" y="118.5" class="d" textLength="59.0" lengthAdjust="spacingAndGlyphs">○ merge</text>
+<text x="637.8" y="118.5" class="d" textLength="143.3" lengthAdjust="spacingAndGlyphs">running the check</text>
+<path d="M793.8 104.0v20"/>
+<path d="M26.6 124.0v20"/>
+<path d="M793.8 124.0v20"/>
+<path d="M26.6 144.0v20"/>
+<text x="39.3" y="158.5" class="y">✗</text>
+<text x="56.1" y="158.5" textLength="303.5" lengthAdjust="spacingAndGlyphs">the check failed; the worker goes on</text>
+<path d="M793.8 144.0v20"/>
+<path d="M26.6 164.0v20"/>
+<text x="39.3" y="178.5" class="d">›</text>
+<text x="56.1" y="178.5" textLength="438.4" lengthAdjust="spacingAndGlyphs">The entry was cleared before the write had finished.</text>
+<path d="M793.8 164.0v20"/>
+<path d="M26.6 184.0v20"/>
+<text x="39.3" y="198.5" class="d">✎</text>
+<text x="56.1" y="198.5" class="d" textLength="143.3" lengthAdjust="spacingAndGlyphs">Edit src/users.ts</text>
+<path d="M793.8 184.0v20"/>
+<path d="M26.6 204.0v20"/>
+<text x="39.3" y="218.5" class="c">$</text>
+<text x="56.1" y="218.5" textLength="151.7" lengthAdjust="spacingAndGlyphs">npm ci &amp;&amp; npm test</text>
+<path d="M793.8 204.0v20"/>
+<path d="M26.6 224.0v20"/>
+<text x="39.3" y="238.5" class="d">›</text>
+<text x="56.1" y="238.5" textLength="303.5" lengthAdjust="spacingAndGlyphs">41 passed, running integration tests</text>
+<path d="M793.8 224.0v20"/>
+<path d="M30.9 254.0q-4.2 0 -4.2 -6V244.0"/>
+<path d="M30.9 254.0h8.4"/>
+<path d="M39.3 254.0h8.4"/>
+<path d="M47.7 254.0h8.4"/>
+<path d="M56.1 254.0h8.4"/>
+<path d="M64.6 254.0h8.4"/>
+<path d="M73.0 254.0h8.4"/>
+<path d="M81.4 254.0h8.4"/>
+<path d="M89.9 254.0h8.4"/>
+<path d="M98.3 254.0h8.4"/>
+<path d="M106.7 254.0h8.4"/>
+<path d="M115.2 254.0h8.4"/>
+<path d="M123.6 254.0h8.4"/>
+<path d="M132.0 254.0h8.4"/>
+<path d="M140.5 254.0h8.4"/>
+<path d="M148.9 254.0h8.4"/>
+<path d="M157.3 254.0h8.4"/>
+<path d="M165.7 254.0h8.4"/>
+<path d="M174.2 254.0h8.4"/>
+<path d="M182.6 254.0h8.4"/>
+<path d="M191.0 254.0h8.4"/>
+<path d="M199.5 254.0h8.4"/>
+<path d="M207.9 254.0h8.4"/>
+<path d="M216.3 254.0h8.4"/>
+<path d="M224.8 254.0h8.4"/>
+<path d="M233.2 254.0h8.4"/>
+<path d="M241.6 254.0h8.4"/>
+<path d="M250.0 254.0h8.4"/>
+<path d="M258.5 254.0h8.4"/>
+<path d="M266.9 254.0h8.4"/>
+<path d="M275.3 254.0h8.4"/>
+<path d="M283.8 254.0h8.4"/>
+<path d="M292.2 254.0h8.4"/>
+<path d="M300.6 254.0h8.4"/>
+<path d="M309.1 254.0h8.4"/>
+<path d="M317.5 254.0h8.4"/>
+<path d="M325.9 254.0h8.4"/>
+<path d="M334.3 254.0h8.4"/>
+<path d="M342.8 254.0h8.4"/>
+<path d="M351.2 254.0h8.4"/>
+<path d="M359.6 254.0h8.4"/>
+<path d="M368.1 254.0h8.4"/>
+<path d="M376.5 254.0h8.4"/>
+<path d="M384.9 254.0h8.4"/>
+<path d="M393.4 254.0h8.4"/>
+<path d="M401.8 254.0h8.4"/>
+<path d="M410.2 254.0h8.4"/>
+<path d="M418.6 254.0h8.4"/>
+<path d="M427.1 254.0h8.4"/>
+<path d="M435.5 254.0h8.4"/>
+<path d="M443.9 254.0h8.4"/>
+<path d="M452.4 254.0h8.4"/>
+<path d="M460.8 254.0h8.4"/>
+<path d="M469.2 254.0h8.4"/>
+<path d="M477.7 254.0h8.4"/>
+<path d="M486.1 254.0h8.4"/>
+<path d="M494.5 254.0h8.4"/>
+<path d="M502.9 254.0h8.4"/>
+<path d="M511.4 254.0h8.4"/>
+<path d="M519.8 254.0h8.4"/>
+<path d="M528.2 254.0h8.4"/>
+<path d="M536.7 254.0h8.4"/>
+<path d="M545.1 254.0h8.4"/>
+<path d="M553.5 254.0h8.4"/>
+<path d="M562.0 254.0h8.4"/>
+<path d="M570.4 254.0h8.4"/>
+<path d="M578.8 254.0h8.4"/>
+<path d="M587.2 254.0h8.4"/>
+<path d="M595.7 254.0h8.4"/>
+<path d="M604.1 254.0h8.4"/>
+<path d="M612.5 254.0h8.4"/>
+<path d="M621.0 254.0h8.4"/>
+<path d="M629.4 254.0h8.4"/>
+<path d="M637.8 254.0h8.4"/>
+<path d="M646.2 254.0h8.4"/>
+<path d="M654.7 254.0h8.4"/>
+<path d="M663.1 254.0h8.4"/>
+<path d="M671.5 254.0h8.4"/>
+<path d="M680.0 254.0h8.4"/>
+<path d="M688.4 254.0h8.4"/>
+<path d="M696.8 254.0h8.4"/>
+<path d="M705.3 254.0h8.4"/>
+<path d="M713.7 254.0h8.4"/>
+<path d="M722.1 254.0h8.4"/>
+<path d="M730.5 254.0h8.4"/>
+<path d="M739.0 254.0h8.4"/>
+<path d="M747.4 254.0h8.4"/>
+<path d="M755.8 254.0h8.4"/>
+<path d="M764.3 254.0h8.4"/>
+<path d="M772.7 254.0h8.4"/>
+<path d="M781.1 254.0h8.4"/>
+<path d="M789.6 254.0q4.2 0 4.2 -6V244.0"/>
+<path d="M30.9 274.0q-4.2 0 -4.2 6V284.0"/>
+<path d="M30.9 274.0h8.4"/>
+<text x="47.7" y="278.5" class="b" textLength="210.8" lengthAdjust="spacingAndGlyphs">t3 Document the new flags</text>
+<path d="M266.9 274.0h387.8"/>
+<text x="663.1" y="278.5" class="d" textLength="109.6" lengthAdjust="spacingAndGlyphs">claude · 0:43</text>
+<path d="M781.1 274.0h8.4"/>
+<path d="M789.6 274.0q4.2 0 4.2 6V284.0"/>
+<path d="M26.6 284.0v20"/>
+<text x="39.3" y="298.5" class="b c" textLength="50.6" lengthAdjust="spacingAndGlyphs">⠧ work</text>
+<path d="M98.3 294.0h16.9"/>
+<text x="123.6" y="298.5" class="d" textLength="67.4" lengthAdjust="spacingAndGlyphs">○ review</text>
+<path d="M199.5 294.0h16.9"/>
+<text x="224.8" y="298.5" class="d" textLength="59.0" lengthAdjust="spacingAndGlyphs">○ merge</text>
+<text x="637.8" y="298.5" class="d" textLength="143.3" lengthAdjust="spacingAndGlyphs">claude is working</text>
+<path d="M793.8 284.0v20"/>
+<path d="M26.6 304.0v20"/>
+<path d="M793.8 304.0v20"/>
+<path d="M26.6 324.0v20"/>
+<text x="39.3" y="338.5" class="d">→</text>
+<text x="56.1" y="338.5" class="d" textLength="126.4" lengthAdjust="spacingAndGlyphs">Read src/cli.ts</text>
+<path d="M793.8 324.0v20"/>
+<path d="M26.6 344.0v20"/>
+<text x="39.3" y="358.5" class="d">→</text>
+<text x="56.1" y="358.5" class="d" textLength="134.9" lengthAdjust="spacingAndGlyphs">Read docs/cli.md</text>
+<path d="M793.8 344.0v20"/>
+<path d="M26.6 364.0v20"/>
+<text x="39.3" y="378.5" class="d">›</text>
+<text x="56.1" y="378.5" textLength="615.4" lengthAdjust="spacingAndGlyphs">Two flags are missing from the table, and one description is out of date.</text>
+<path d="M793.8 364.0v20"/>
+<path d="M26.6 384.0v20"/>
+<text x="39.3" y="398.5" class="d">✎</text>
+<text x="56.1" y="398.5" textLength="134.9" lengthAdjust="spacingAndGlyphs">Edit docs/cli.md</text>
+<path d="M793.8 384.0v20"/>
+<path d="M30.9 414.0q-4.2 0 -4.2 -6V404.0"/>
+<path d="M30.9 414.0h8.4"/>
+<path d="M39.3 414.0h8.4"/>
+<path d="M47.7 414.0h8.4"/>
+<path d="M56.1 414.0h8.4"/>
+<path d="M64.6 414.0h8.4"/>
+<path d="M73.0 414.0h8.4"/>
+<path d="M81.4 414.0h8.4"/>
+<path d="M89.9 414.0h8.4"/>
+<path d="M98.3 414.0h8.4"/>
+<path d="M106.7 414.0h8.4"/>
+<path d="M115.2 414.0h8.4"/>
+<path d="M123.6 414.0h8.4"/>
+<path d="M132.0 414.0h8.4"/>
+<path d="M140.5 414.0h8.4"/>
+<path d="M148.9 414.0h8.4"/>
+<path d="M157.3 414.0h8.4"/>
+<path d="M165.7 414.0h8.4"/>
+<path d="M174.2 414.0h8.4"/>
+<path d="M182.6 414.0h8.4"/>
+<path d="M191.0 414.0h8.4"/>
+<path d="M199.5 414.0h8.4"/>
+<path d="M207.9 414.0h8.4"/>
+<path d="M216.3 414.0h8.4"/>
+<path d="M224.8 414.0h8.4"/>
+<path d="M233.2 414.0h8.4"/>
+<path d="M241.6 414.0h8.4"/>
+<path d="M250.0 414.0h8.4"/>
+<path d="M258.5 414.0h8.4"/>
+<path d="M266.9 414.0h8.4"/>
+<path d="M275.3 414.0h8.4"/>
+<path d="M283.8 414.0h8.4"/>
+<path d="M292.2 414.0h8.4"/>
+<path d="M300.6 414.0h8.4"/>
+<path d="M309.1 414.0h8.4"/>
+<path d="M317.5 414.0h8.4"/>
+<path d="M325.9 414.0h8.4"/>
+<path d="M334.3 414.0h8.4"/>
+<path d="M342.8 414.0h8.4"/>
+<path d="M351.2 414.0h8.4"/>
+<path d="M359.6 414.0h8.4"/>
+<path d="M368.1 414.0h8.4"/>
+<path d="M376.5 414.0h8.4"/>
+<path d="M384.9 414.0h8.4"/>
+<path d="M393.4 414.0h8.4"/>
+<path d="M401.8 414.0h8.4"/>
+<path d="M410.2 414.0h8.4"/>
+<path d="M418.6 414.0h8.4"/>
+<path d="M427.1 414.0h8.4"/>
+<path d="M435.5 414.0h8.4"/>
+<path d="M443.9 414.0h8.4"/>
+<path d="M452.4 414.0h8.4"/>
+<path d="M460.8 414.0h8.4"/>
+<path d="M469.2 414.0h8.4"/>
+<path d="M477.7 414.0h8.4"/>
+<path d="M486.1 414.0h8.4"/>
+<path d="M494.5 414.0h8.4"/>
+<path d="M502.9 414.0h8.4"/>
+<path d="M511.4 414.0h8.4"/>
+<path d="M519.8 414.0h8.4"/>
+<path d="M528.2 414.0h8.4"/>
+<path d="M536.7 414.0h8.4"/>
+<path d="M545.1 414.0h8.4"/>
+<path d="M553.5 414.0h8.4"/>
+<path d="M562.0 414.0h8.4"/>
+<path d="M570.4 414.0h8.4"/>
+<path d="M578.8 414.0h8.4"/>
+<path d="M587.2 414.0h8.4"/>
+<path d="M595.7 414.0h8.4"/>
+<path d="M604.1 414.0h8.4"/>
+<path d="M612.5 414.0h8.4"/>
+<path d="M621.0 414.0h8.4"/>
+<path d="M629.4 414.0h8.4"/>
+<path d="M637.8 414.0h8.4"/>
+<path d="M646.2 414.0h8.4"/>
+<path d="M654.7 414.0h8.4"/>
+<path d="M663.1 414.0h8.4"/>
+<path d="M671.5 414.0h8.4"/>
+<path d="M680.0 414.0h8.4"/>
+<path d="M688.4 414.0h8.4"/>
+<path d="M696.8 414.0h8.4"/>
+<path d="M705.3 414.0h8.4"/>
+<path d="M713.7 414.0h8.4"/>
+<path d="M722.1 414.0h8.4"/>
+<path d="M730.5 414.0h8.4"/>
+<path d="M739.0 414.0h8.4"/>
+<path d="M747.4 414.0h8.4"/>
+<path d="M755.8 414.0h8.4"/>
+<path d="M764.3 414.0h8.4"/>
+<path d="M772.7 414.0h8.4"/>
+<path d="M781.1 414.0h8.4"/>
+<path d="M789.6 414.0q4.2 0 4.2 -6V404.0"/>
+<text x="22.4" y="458.5" class="b g">✓</text>
+<text x="39.3" y="458.5" class="b" textLength="177.0" lengthAdjust="spacingAndGlyphs">t1 Accept empty input</text>
+<text x="233.2" y="458.5" class="d" textLength="438.4" lengthAdjust="spacingAndGlyphs">merged into main · check passed · approved by claude</text>
+<text x="696.8" y="458.5" class="d" textLength="101.2" lengthAdjust="spacingAndGlyphs">codex · 2:08</text>
+<text x="22.4" y="518.5" class="d" textLength="354.1" lengthAdjust="spacingAndGlyphs">Ctrl+C closes this view. The work goes on.</text>
 </svg>

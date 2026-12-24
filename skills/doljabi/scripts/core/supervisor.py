@@ -427,6 +427,16 @@ def supervise(d):
     save(d, t)
 
 
+def steps(t):
+    """The way this task will go, for the live view."""
+    if t["kind"] != "work":
+        return ["review" if t["kind"] == "review" else "work"]
+    who = t.get("reviewer")
+    review = who is not False and (who or reviewers())
+    ahead = (("work", True), ("check", t.get("verify_cmd")), ("review", review), ("merge", t.get("merge")))
+    return [name for name, wanted in ahead if wanted]
+
+
 def launch(st, d, t, work):
     """Let a detached supervisor carry the task on; with work, its agent goes first. Call with the store lock held."""
     for k, v in (("repo", str(st.repo)), ("reviews", []), ("asked", []), ("attempt", 0), ("run", 0)):
@@ -434,6 +444,7 @@ def launch(st, d, t, work):
     for k in ("error", "next", "ended", "pid", "merged", "kept", "reviewing", "why"):
         t.pop(k, None)
     t.update(status="running", phase="queued", started=time.time(), work=work, run=t["run"] + 1)
+    t["steps"] = steps(t)
     t["old_reviews"] = len(t["reviews"])  # the live view need not show those again
     t["attempt"] += work
     with open(d / "run.lock", "a") as lk, open(d / "supervisor.log", "a") as log:
