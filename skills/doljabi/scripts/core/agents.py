@@ -10,7 +10,14 @@ keys     optional API key variables passed on to this agent only, from the envir
 
 
 def acp(vendor, *command, npm=None, auth=(), keys=()):
-    return {"type": "acp", "vendor": vendor, "command": list(command), "npm": npm, "auth": list(auth), "keys": list(keys)}
+    return {
+        "type": "acp",
+        "vendor": vendor,
+        "command": list(command),
+        "npm": npm,
+        "auth": list(auth),
+        "keys": list(keys),
+    }
 
 
 def claude_compatible(vendor, url, key, model):
@@ -34,8 +41,20 @@ def claude_compatible(vendor, url, key, model):
 
 
 AGENTS = {
-    "codex": {"type": "codex", "vendor": "openai", "command": ["codex"], "npm": "@openai/codex", "keys": ["CODEX_API_KEY"]},
-    "claude": {"type": "claude", "vendor": "anthropic", "command": ["claude"], "npm": "@anthropic-ai/claude-code", "keys": ["ANTHROPIC_API_KEY"]},
+    "codex": {
+        "type": "codex",
+        "vendor": "openai",
+        "command": ["codex"],
+        "npm": "@openai/codex",
+        "keys": ["CODEX_API_KEY"],
+    },
+    "claude": {
+        "type": "claude",
+        "vendor": "anthropic",
+        "command": ["claude"],
+        "npm": "@anthropic-ai/claude-code",
+        "keys": ["ANTHROPIC_API_KEY"],
+    },
     # Models from vendors that document Claude Code as a supported client.
     "glm": claude_compatible("zai", "https://api.z.ai/api/anthropic", "$ZAI_API_KEY", "glm-5.4[1m]"),
     "deepseek": claude_compatible(
@@ -46,7 +65,15 @@ AGENTS = {
     "qwen": acp("alibaba", "qwen", "--acp", npm="@qwen-code/qwen-code", keys=("DASHSCOPE_API_KEY",)),
     "dsh": acp("deepseek", "dsh", "acp", npm="@deepseek-ai/dsh", keys=("DEEPSEEK_API_KEY",)),
     "minimax": acp("minimax", "code-acp", "acp", npm="@minimax-ai/code-acp", keys=("MINIMAX_API_KEY",)),
-    "grok": acp("xai", "grok", "agent", "stdio", npm="@xai-official/grok", auth=("cached_token", "xai.api_key"), keys=("XAI_API_KEY",)),
+    "grok": acp(
+        "xai",
+        "grok",
+        "agent",
+        "stdio",
+        npm="@xai-official/grok",
+        auth=("cached_token", "xai.api_key"),
+        keys=("XAI_API_KEY",),
+    ),
     "gemini": acp("google", "gemini", "--acp", npm="@google/gemini-cli", keys=("GEMINI_API_KEY",)),
     "agy": acp("google", "agy", "acp"),
     "vibe": acp("mistral", "vibe-acp", keys=("MISTRAL_API_KEY",)),

@@ -38,7 +38,11 @@ def main():
 
     s = add("key", c.cmd_key, "save, list or remove API keys (values are never printed)")
     s.add_argument("action", choices=["set", "web", "list", "unset"])
-    s.add_argument("name", nargs="?", help="variable name, such as ZAI_API_KEY; set reads the value hidden or from stdin; web opens a local form in the browser")
+    s.add_argument(
+        "name",
+        nargs="?",
+        help="variable name, such as ZAI_API_KEY; set reads the value hidden or from stdin; web opens a local form in the browser",
+    )
     add("doctor", c.cmd_doctor, "show which agents can be used")
     add("probe", c.cmd_probe, "open a session with an agent and list its models").add_argument("agent")
     s = add("start", c.cmd_start, "start a worker in a new worktree")

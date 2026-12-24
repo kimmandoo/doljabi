@@ -141,7 +141,9 @@ def need_agent(agent):
         raise Fail(f'{agent} CLI ({spec["command"][0]}) not found; {hint}, or set "bin" for it in the config')
     if missing_env(spec):
         names = ", ".join(missing_env(spec))
-        raise Fail(f"{agent} needs an API key: {names}. Ask the user to run `doljabi.py key set NAME` in their own terminal")
+        raise Fail(
+            f"{agent} needs an API key: {names}. Ask the user to run `doljabi.py key set NAME` in their own terminal"
+        )
     return spec, b
 
 
