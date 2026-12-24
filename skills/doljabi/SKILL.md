@@ -19,102 +19,99 @@ user's repository. They print JSON; a non-zero exit has an `error` to act on.
 D="python3 <absolute path of this skill>/scripts/doljabi.py"
 ```
 
+Two rules shape everything below:
+
+- **Spend little yourself.** All you read stays in your context and is paid for
+  again on every turn. Do not read the files a worker will read, do its task
+  alongside it, or repeat its investigation afterwards.
+- **Leave the user nothing to do.** Do each step yourself and carry on without
+  asking, except where this file says to ask.
+
 ## 1. Decide whether to delegate
 
-Run `$D doctor` once: it lists the agents that are ready and why others are not.
-`$D probe AGENT` opens a session and lists model names for `--model`.
+If a small edit is quicker to do yourself, do it. Otherwise run `$D doctor` once
+to see which agents are ready. Code sent to a worker goes to that vendor under
+the user's account and quota, so use only agents the user asked for or agreed to.
 
-Code sent to a worker goes to that vendor under the user's own account and uses
-its quota. Use only agents the user asked for or has agreed to in this
-conversation.
+Use one worker unless the pieces are truly independent: parallel workers must
+not edit the same files or rely on an interface that is not committed yet. For
+dependent work, merge the first piece before starting the next.
 
-Use one worker unless the pieces are truly independent. Parallel workers must
-not edit the same files or depend on an interface that is not committed yet.
-If a small edit is quicker to do yourself, do it. For dependent work, merge the
-first piece before you start the next: each worker branches from current HEAD.
-
-### API keys
-
-If `doctor` or `start` says an agent needs an API key, run `$D key web NAME`.
-It prints a one-time `http://127.0.0.1:...` URL; give it to the user, who opens
-it in a browser and types the key there. The key never enters this chat. The
-form closes after one save or 10 minutes. Then run `$D key list` to confirm
-and `doctor` again.
-
-Never ask the user to paste a key into the chat. If they do anyway, save it
-with `printf %s "$KEY" | $D key set NAME`, do not repeat it, and tell them it
-stays in the history. `$D key set NAME` in the user's own terminal also works
-(hidden input); print it with `$D` expanded to the real absolute path.
-
-`$D key list` shows which keys are set and which agents use them, never the
-values. `$D key unset NAME` removes one.
+If an agent needs an API key, run `$D key web NAME`. It opens a form in the
+user's browser; say so in one line and pass on the URL in case it did not open.
+Then run `$D key wait NAME`, which returns once the key is saved, and carry on.
+Never ask for a key in the chat. If one is pasted anyway, pipe it to
+`$D key set NAME`, do not repeat it, and say that it stays in the history.
 
 ## 2. Dispatch
 
-Workers see nothing of this conversation. A spec needs the goal, the files the
-worker owns, what it must not touch, relevant facts and constraints, and what
-done means. Write it to a scratch file outside the repository.
+Workers see nothing of this conversation. Write a spec to a scratch file outside
+the repository: the goal, the files the worker owns, what it must not touch,
+facts and constraints you already know, and what done means. Point to files
+instead of quoting them; the worker can read.
 
 ```bash
-$D start /tmp/spec.md --agent codex --title "Parser errors" --verify "npm ci && npm test"
-$D start /tmp/question.md --agent claude --title "Auth options" --read-only
+$D start /tmp/spec.md --agent codex --title "Parser errors" --verify "npm ci && npm test" --fixes 2 --wait
+$D start /tmp/question.md --agent claude --title "Auth options" --read-only --wait
 ```
 
-- `--verify` runs in the worktree after the worker ends. Always give one if the
-  project has a check. A new worktree lacks ignored files such as `node_modules`,
-  so include setup. The command runs with the user's permissions, not in a sandbox.
-- Claude workers have no shell, so `--verify` is their only test run.
-- `glm` and `deepseek` run Claude Code against that vendor's API, so they have no shell either.
-- Codex workers can run commands inside Codex's sandbox.
-- Other agents are refused shell access when they ask, but some run commands
-  without asking. `guarded` agents cannot write to the user's checkout or git
-  data; they can still write elsewhere. Pass on any `warnings` to the user.
-- `max_workers` in `doctor` is the limit on agents running at once.
+- `--verify` runs in the worktree after the worker ends, with the user's
+  permissions and no sandbox. Always give one if the project has a check. A new
+  worktree lacks ignored files such as `node_modules`, so include setup.
+- `--fixes N` returns a failed check to the worker up to N times without you.
+- `--wait` returns the result in the same call. For parallel workers leave it
+  out, then call `$D wait` until nothing is `running`: it returns as soon as one
+  ends, and gives each result once. It gives up after 9 minutes; call it again.
+  Never poll `status`.
+- `claude`, `glm` and `deepseek` have no shell, so `--verify` is their only test.
+- `$D probe AGENT [TEXT]` lists model names for `--model`.
+- Pass on any `warnings`.
 
-## 3. Wait
+With the first `start`, tell the user once, with real paths, that
+`cd <repository> && python3 <absolute path of this skill>/scripts/doljabi.py watch`
+shows the workers live. It is optional. Never run it yourself: it does not return.
 
-After the first `start`, tell the user once that they can watch the workers live
-in a second terminal, and give the full command with real paths:
-`cd <repository> && python3 <absolute path of this skill>/scripts/doljabi.py watch`.
-Never run `watch` yourself: it does not return.
+## 3. Read the result
 
-`$D wait` returns when any running task ends, or after 9 minutes with the rest
-in `running`; call it again then. Pass only the ids you still need. Do not poll
-`status` in a loop, and do not redo a worker's task while it runs.
-
-Then `$D show ID`. A worker's report is a claim; `verify` and the diff are evidence.
+The result has the report, the check's exit code and the diff stat. You need no
+`show` after it.
 
 | status | action |
 |---|---|
-| `done` | review it |
-| `verify_failed` | `send` the failure output |
-| `failed` | read `error`; fix the cause (for example `--model`), then `send` |
-| `timeout`, `stopped`, `lost` | inspect the worktree, then `send` or `clean` |
+| `done` | review it; for a question, answer the user |
+| `verify_failed` | `$D send ID --wait`: the output of the check is added by itself |
+| `failed` | read `error`; fix the cause (for example `--model`), then `send` a message |
+| `timeout`, `stopped`, `lost` | look at the worktree, then `send` or `clean` |
+
+A report is a claim; the check, the review and the diff are evidence. Verify a
+claim yourself only if you will act on it and nothing else covers it, and then
+read those lines, not the whole file. When you pass on findings you did not
+verify, say whose they are. Use `$D diff ID PATH...` for the files that matter.
+
+`$D send ID message.md --wait` continues the same session, also for questions.
 
 ## 4. Review by a different vendor
 
 ```bash
-$D review t1                 # picks a ready reviewer from another vendor
-$D review t1 --agent kimi    # or name one
-$D send t1 /tmp/findings.md  # resumes the author's session
+$D review t1 --wait                  # picks a ready reviewer; or --agent kimi
+$D send t1 --findings 1,3 --wait     # or: all; add a message file if needed
 ```
 
-If `cross_vendor` is unknown, the agent can route to several vendors: compare the
-two models yourself, and pick another reviewer if one vendor made both.
-
-Judge the findings yourself and send only the valid ones. Every `send` makes a
-new attempt, which needs a new review. After 3 rounds without a pass, stop and
-bring the disagreement to the user.
+Judge the findings and send only the valid ones, by number. Every `send` makes a
+new commit, which needs a new review. After 3 rounds without a pass, stop and
+bring the disagreement to the user. If `cross_vendor` is unknown, compare the two
+models yourself, and pick another reviewer if one vendor made both.
 
 ## 5. Merge
 
-Tell the user what changed, the check result and the verdict, then ask before
-`$D merge ID`, unless they already told you to merge. Merge one task at a time
-and run the project's checks on the merged checkout each time: pieces that pass
-alone can break together. Afterwards run `$D clean ID`.
+If the check and the review both passed, run `$D merge ID` without asking; it is
+a local merge commit and also removes the worktree. Ask first if there was no
+check, or if the user wanted to see the work before it is merged. Follow `next`
+in the output: pieces that pass alone can break together. Finally tell the user
+in a few lines what changed, the check result and the verdict.
 
-Use `--skip-review` or `clean --discard` only when the user explicitly agrees.
-Never push unless asked.
+Run `$D clean ID` for questions and abandoned tasks. Use `--skip-review` or
+`clean --discard` only when the user explicitly agrees. Never push unless asked.
 
 ## Limits you must keep
 

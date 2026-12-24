@@ -16,6 +16,7 @@ skills/doljabi/
     supervisor.py           Runs, checks and records one attempt
     commands.py, cli.py     Subcommands and argument parsing
     watch.py                Live terminal view
+    keyserver.py            Local form for API keys
     store.py                Task records and locks
     prompts.py, common.py   Agent instructions, shared helpers
 tests/

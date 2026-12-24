@@ -17,7 +17,7 @@
 
 ---
 
-doljabi is a plugin for [Antigravity CLI](https://antigravity.google) (`agy`) and other agents that support skills. Your agent becomes the lead: it hands tasks to Codex, Claude Code, Kimi, GLM, DeepSeek and others, runs your checks on the result, has a different vendor's agent review it, and merges only what passes.
+doljabi is a plugin for [Antigravity CLI](https://antigravity.google) (`agy`) and other agents that support skills. Your agent becomes the lead: it hands tasks to Codex, Claude Code, Kimi, GLM, DeepSeek and others, runs your checks on the result, has a different vendor's agent review it, and merges only what passes. The merge is a local commit; nothing is pushed.
 
 > **돌잡이** (*doljabi*) is the Korean first-birthday custom where a baby picks one object from a table. Here, your agent picks who does the job.
 
@@ -61,14 +61,14 @@ The lead drives everything through one script, which prints JSON:
 | Command | What it does |
 |---|---|
 | `doctor` / `probe AGENT` | Show which agents are ready / list an agent's models |
-| `start SPEC --agent A --title T --verify CMD` | Start a worker in a new worktree |
+| `start SPEC --agent A --title T --verify CMD` | Start a worker in a new worktree; `--fixes N` lets it retry a failed check by itself |
 | `start SPEC --agent A --title T --read-only` | Ask a question without changing code |
-| `wait` | Sleep until a task ends |
+| `wait` | Sleep until a task ends, then return its result; `--wait` on `start`, `send` and `review` does both in one call |
 | `watch` | Live view for you, in a second terminal |
 | `show ID` / `diff ID` / `status` | Inspect results |
 | `review ID` | Get a verdict from another vendor's agent |
-| `send ID MESSAGE` | Continue the worker's session with feedback |
-| `merge ID` / `clean ID` / `stop ID` | Finish, tidy up, or cancel |
+| `send ID [MESSAGE] [--findings 1,3]` | Continue the worker's session with feedback, review findings or the failed check |
+| `merge ID` / `clean ID` / `stop ID` | Merge and tidy up, discard, or cancel |
 
 To see the workers live, open a second terminal in the same repository and run `python3 <skill folder>/scripts/doljabi.py watch`. Your lead agent can give you the exact command. Closing the view does not stop the workers. Colors follow your terminal theme (`NO_COLOR` turns them off); add `--ascii` if some symbols look broken.
 
@@ -110,7 +110,7 @@ Optional, in `~/.config/doljabi/config.json`:
 
 | Key | Meaning | Default |
 |---|---|---|
-| `max_workers` | Agents running at once | `3` |
+| `max_workers` | Agents running at once in one repository | `3` |
 | `reviewers` | Who may review when none is named, so code never goes to an unexpected vendor | `codex`, `claude` |
 | `<agent>.model` | Default model | the CLI's own |
 | `<agent>.bin` | Path to the CLI | found on `PATH` |
@@ -124,16 +124,17 @@ On WSL, Windows builds under `/mnt/` are skipped because they cannot edit Linux 
 
 > Use doljabi to set my ZAI_API_KEY.
 
-The agent runs `key web`, which prints a one-time local URL (`http://127.0.0.1:...`). Open it in your browser and type the key there. The key never enters the chat. The form accepts one save and closes after 10 minutes. The commands behind it are:
+The agent runs `key web`, which opens a form in your browser. Paste the key and save; the agent notices and carries on. The key never enters the chat. If no browser opens, use the one-time `http://127.0.0.1:...` link the agent shows you. The form accepts one save and closes after 10 minutes. The commands behind it are:
 
 ```bash
-doljabi.py key web ZAI_API_KEY    # local browser form; the key stays out of the chat
+doljabi.py key web ZAI_API_KEY    # form in your browser; the key stays out of the chat
+doljabi.py key wait ZAI_API_KEY   # returns once the key is saved
 doljabi.py key set ZAI_API_KEY    # hidden prompt in a terminal
 doljabi.py key list     # which keys are set, and which agents use them
 doljabi.py key unset ZAI_API_KEY
 ```
 
-Keys are stored in `~/.config/doljabi/env` (mode `0600`). An environment variable of the same name wins over the file. Each key is passed only to the agents that read it, and `key list` never prints values. You can also just `export ZAI_API_KEY=...`.
+Keys are stored in `~/.config/doljabi/env` (mode `0600`). An environment variable of the same name wins over the file. A saved key is passed only to the agents that read it, and sandboxed agents cannot open the file. `key list` never prints values. You can also `export ZAI_API_KEY=...`, but every worker inherits exported variables.
 
 | Variable | Used by |
 |---|---|
@@ -143,7 +144,7 @@ Keys are stored in `~/.config/doljabi/env` (mode `0600`). An environment variabl
 | `GEMINI_API_KEY` `XAI_API_KEY` `MISTRAL_API_KEY` `KIMI_API_KEY` `DASHSCOPE_API_KEY` `MINIMAX_API_KEY` | `gemini` `grok` `vibe` `kimi` `qwen` `minimax` |
 | `CURSOR_API_KEY` `COPILOT_GITHUB_TOKEN` `FACTORY_API_KEY` `JUNIE_API_KEY` | `cursor` `copilot` `droid` `junie` |
 
-If your agent says a key is missing, it will offer both ways above. The optional variables come from each CLI's documentation and have not all been run; a CLI that wants its key another way still needs its own login.
+The optional variables come from each CLI's documentation and have not all been run; a CLI that wants its key another way still needs its own login.
 
 ## Security
 
@@ -169,6 +170,8 @@ Use your own accounts for your own work. We read these on 2026-12-23; this is no
 We have not reviewed the terms of the other services.
 
 ## Performance
+
+Everything the lead reads is paid for again on every later turn, so doljabi keeps that small: one call starts a worker and returns its result, failed checks go back to the worker without the lead, long reports and diffs are cut and saved to a file, and no result is sent twice.
 
 Measured on WSL2 with Python 3.12: about 60 ms to start a worker, about 105 ms from start to result for a task that ends instantly, and no polling while waiting. Real tasks took 10 to 70 seconds, so the model sets the pace.
 

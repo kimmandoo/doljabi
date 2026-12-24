@@ -17,7 +17,7 @@
 
 ---
 
-doljabi는 [Antigravity CLI](https://antigravity.google)(`agy`)와 스킬을 지원하는 다른 에이전트에서 쓰는 플러그인입니다. 지금 쓰는 에이전트가 지휘를 맡아 Codex, Claude Code, Kimi, GLM, DeepSeek 등에게 일을 나눠 줍니다. 결과가 나오면 검사 명령을 돌리고, 다른 회사의 에이전트에게 리뷰를 받은 뒤, 통과한 것만 병합합니다.
+doljabi는 [Antigravity CLI](https://antigravity.google)(`agy`)와 스킬을 지원하는 다른 에이전트에서 쓰는 플러그인입니다. 지금 쓰는 에이전트가 지휘를 맡아 Codex, Claude Code, Kimi, GLM, DeepSeek 등에게 일을 나눠 줍니다. 결과가 나오면 검사 명령을 돌리고, 다른 회사의 에이전트에게 리뷰를 받은 뒤, 통과한 것만 병합합니다. 병합은 로컬 커밋이며 푸시는 하지 않습니다.
 
 > **돌잡이**에서 아이가 상 위의 물건 하나를 집듯, 에이전트가 일을 맡을 상대를 고릅니다.
 
@@ -61,14 +61,14 @@ flowchart LR
 | 명령 | 하는 일 |
 |---|---|
 | `doctor` / `probe AGENT` | 쓸 수 있는 에이전트 확인 / 모델 목록 보기 |
-| `start SPEC --agent A --title T --verify CMD` | 새 worktree에서 워커 시작 |
+| `start SPEC --agent A --title T --verify CMD` | 새 worktree에서 워커 시작. `--fixes N`을 주면 검사 실패를 워커가 스스로 고침 |
 | `start SPEC --agent A --title T --read-only` | 코드를 바꾸지 않고 질문하기 |
-| `wait` | 작업이 끝날 때까지 대기 |
+| `wait` | 작업이 끝날 때까지 기다렸다가 결과 반환. `start`, `send`, `review`에 `--wait`를 붙이면 한 번에 처리 |
 | `watch` | 다른 터미널에서 진행 상황을 실시간으로 보기 |
 | `show ID` / `diff ID` / `status` | 결과 확인 |
 | `review ID` | 다른 회사의 에이전트에게 판정받기 |
-| `send ID MESSAGE` | 워커의 세션을 이어서 수정 요청 |
-| `merge ID` / `clean ID` / `stop ID` | 병합, 정리, 중단 |
+| `send ID [MESSAGE] [--findings 1,3]` | 의견, 리뷰 지적, 검사 실패 내용을 보내 워커의 세션을 이어감 |
+| `merge ID` / `clean ID` / `stop ID` | 병합 후 정리, 폐기, 중단 |
 
 워커가 일하는 모습을 보려면 같은 저장소에서 터미널을 하나 더 열고 `python3 <스킬 폴더>/scripts/doljabi.py watch`를 실행하세요. 정확한 명령은 지휘 에이전트가 알려 줍니다. 화면을 닫아도 워커는 멈추지 않습니다. 색은 터미널 테마를 따르고(`NO_COLOR`로 끌 수 있음), 기호가 깨져 보이면 `--ascii`를 붙이세요.
 
@@ -110,7 +110,7 @@ flowchart LR
 
 | 키 | 의미 | 기본값 |
 |---|---|---|
-| `max_workers` | 동시에 실행할 에이전트 수 | `3` |
+| `max_workers` | 저장소 하나에서 동시에 실행할 에이전트 수 | `3` |
 | `reviewers` | 리뷰어를 지정하지 않았을 때의 후보. 코드가 뜻밖의 회사로 전송되는 것을 막습니다 | `codex`, `claude` |
 | `<agent>.model` | 기본 모델 | CLI 설정을 따름 |
 | `<agent>.bin` | CLI 경로 | `PATH`에서 찾음 |
@@ -124,16 +124,17 @@ WSL에서는 `/mnt/` 아래의 Windows용 CLI를 건너뜁니다. Linux 파일�
 
 > doljabi로 ZAI_API_KEY 설정해줘.
 
-에이전트가 `key web`을 실행하면 일회용 로컬 URL(`http://127.0.0.1:...`)을 알려 줍니다. 브라우저로 열어 거기에 키를 입력하세요. 키가 채팅에 들어가지 않습니다. 폼은 한 번 저장하면 닫히고, 10분 뒤에도 닫힙니다. 내부적으로 쓰는 명령은 다음과 같습니다.
+에이전트가 `key web`을 실행하면 브라우저에 입력 창이 열립니다. 키를 붙여넣고 저장하면 에이전트가 알아서 이어서 진행합니다. 키는 채팅에 남지 않습니다. 브라우저가 열리지 않으면 에이전트가 알려 주는 일회용 `http://127.0.0.1:...` 링크를 여세요. 창은 한 번 저장하거나 10분이 지나면 닫힙니다. 내부적으로 쓰는 명령은 다음과 같습니다.
 
 ```bash
-doljabi.py key web ZAI_API_KEY    # 로컬 브라우저 폼, 키가 채팅에 남지 않음
+doljabi.py key web ZAI_API_KEY    # 브라우저 입력 창, 키가 채팅에 남지 않음
+doljabi.py key wait ZAI_API_KEY   # 키가 저장되면 반환
 doljabi.py key set ZAI_API_KEY    # 터미널의 숨김 입력
 doljabi.py key list     # 설정된 키와 그 키를 쓰는 에이전트
 doljabi.py key unset ZAI_API_KEY
 ```
 
-키는 `~/.config/doljabi/env`(권한 `0600`)에 저장됩니다. 같은 이름의 환경 변수가 있으면 파일보다 우선합니다. 각 키는 그 키를 읽는 에이전트에만 전달되고, `key list`는 값을 출력하지 않습니다. `export ZAI_API_KEY=...`로 설정해도 됩니다.
+키는 `~/.config/doljabi/env`(권한 `0600`)에 저장됩니다. 같은 이름의 환경 변수가 있으면 파일보다 우선합니다. 저장한 키는 그 키를 읽는 에이전트에만 전달되고, 샌드박스 안의 에이전트는 이 파일을 열 수 없습니다. `key list`는 값을 출력하지 않습니다. `export ZAI_API_KEY=...`로 설정해도 되지만, export한 변수는 모든 워커가 물려받습니다.
 
 | 변수 | 쓰는 에이전트 |
 |---|---|
@@ -143,7 +144,7 @@ doljabi.py key unset ZAI_API_KEY
 | `GEMINI_API_KEY` `XAI_API_KEY` `MISTRAL_API_KEY` `KIMI_API_KEY` `DASHSCOPE_API_KEY` `MINIMAX_API_KEY` | `gemini` `grok` `vibe` `kimi` `qwen` `minimax` |
 | `CURSOR_API_KEY` `COPILOT_GITHUB_TOKEN` `FACTORY_API_KEY` `JUNIE_API_KEY` | `cursor` `copilot` `droid` `junie` |
 
-에이전트가 키가 없다고 하면 위 두 방법을 안내합니다. 선택 변수는 각 CLI 문서를 따랐으며 모두 실행해 보지는 못했습니다. 키를 다른 방식으로 받는 CLI는 자체 로그인이 필요할 수 있습니다.
+선택 변수는 각 CLI 문서를 따랐으며 모두 실행해 보지는 못했습니다. 키를 다른 방식으로 받는 CLI는 자체 로그인이 필요할 수 있습니다.
 
 ## 보안
 
@@ -169,6 +170,8 @@ doljabi.py key unset ZAI_API_KEY
 그 밖의 서비스 약관은 확인하지 않았습니다.
 
 ## 성능
+
+지휘 모델이 읽은 내용은 이후 모든 턴에서 다시 비용이 됩니다. 그래서 명령 한 번으로 워커를 시작하고 결과까지 받고, 검사 실패는 지휘 모델을 거치지 않고 워커에게 돌아가며, 긴 보고서와 diff는 잘라서 파일로 저장하고, 같은 결과를 두 번 보내지 않습니다.
 
 WSL2, Python 3.12에서 측정했습니다. 워커를 시작하는 데 약 60ms, 즉시 끝나는 작업의 시작부터 결과까지 약 105ms가 걸리고, 기다리는 동안 상태를 반복 확인하지 않습니다. 실제 작업은 10~70초 걸렸으므로 전체 속도는 모델이 결정합니다.
 
