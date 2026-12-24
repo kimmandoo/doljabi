@@ -48,7 +48,7 @@ def main():
     s.add_argument(
         "name",
         nargs="?",
-        help="variable name, such as ZAI_API_KEY",
+        help="agent, such as glm, or variable, such as ZAI_API_KEY",
     )
     s.add_argument("--timeout", type=seconds, default=c.WAIT, help="for wait")
     add("doctor", c.cmd_doctor, "show which agents can be used")

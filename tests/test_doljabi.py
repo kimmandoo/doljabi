@@ -40,6 +40,7 @@ class Case(unittest.TestCase):
             "DOLJABI_GROK_BIN": str(root / "acp"),
             "DOLJABI_GLM_BIN": str(root / "claude"),
             "DOLJABI_NO_BROWSER": "1",
+            "DOLJABI_NO_KEY_CHECK": "1",
             "FAKE_LOG": str(self.log),
             "CLI": str(CLI),
             "ANTIGRAVITY_X": "secret",
@@ -299,7 +300,7 @@ class Case(unittest.TestCase):
     def test_saved_key_feeds_the_agent_and_is_never_printed(self):
         env = {k: v for k, v in self.env.items() if k != "ZAI_API_KEY"}
         self.env = env
-        self.assertIn("key web ZAI_API_KEY", self.cli("doctor")["unavailable"]["glm"])
+        self.assertIn("key web glm", self.cli("doctor")["unavailable"]["glm"])
         self.assertIn("API key", self.cli("start", "-", "--agent", "glm", "--title", "T", text="x", ok=False)["error"])
         r = self.cli("key", "set", "ZAI_API_KEY", text="zk-secret\n")
         self.assertNotIn("zk-secret", json.dumps(r))
@@ -332,7 +333,62 @@ class Case(unittest.TestCase):
         self.assertEqual(listed["keys"]["ZAI_API_KEY"]["set"], "key file")
         self.assertNotIn("web-secret", json.dumps(listed))
         self.assertIn("web-secret", Path(listed["file"]).read_text())
-        self.assertEqual(self.cli("key", "wait", "ZAI_API_KEY"), {"ok": True, "saved": "ZAI_API_KEY", "ready": ["glm"]})
+        self.assertEqual(
+            self.cli("key", "wait", "ZAI_API_KEY"),
+            {"ok": True, "saved": "ZAI_API_KEY", "tested": False, "ready": ["glm"]},
+        )
+
+    def test_wrong_keys_and_variables_are_refused(self):
+        self.env["ZAI_API_KEY"] = "stale-from-profile"
+        self.assertIn("mean ZAI_API_KEY", self.cli("key", "set", "ZAI_KEY", text="complete-key", ok=False)["error"])
+        self.assertIn("mean ZAI_API_KEY", self.cli("key", "web", "ZAI_APIKEY", ok=False)["error"])
+        self.assertIn("own CLI", self.cli("key", "web", "goose", ok=False)["error"])
+        for bad in ("DEEPSEEK_API_KEY=complete-key", "sk-ab...wxyz", "sk-ab****wxyz", "short", "two words", "키" * 9):
+            self.cli("key", "set", "ZAI_API_KEY", text=bad, ok=False)
+        self.assertEqual(self.cli("key", "list")["keys"]["ZAI_API_KEY"]["set"], "environment")
+        r = self.cli("key", "set", "glm", text="export ZAI_API_KEY='complete-key=='\n")
+        self.assertEqual(r["saved"], "ZAI_API_KEY")
+        self.work("WRITE b one", agent="glm")  # the saved key wins over the forgotten variable
+        self.assertEqual(self.calls()[-1]["env"]["ANTHROPIC_AUTH_TOKEN"], "complete-key==")
+
+    def test_vendor_verdict_on_a_key(self):
+        import http.server
+        import threading
+
+        sys.path.insert(0, str(CLI.parent))
+        self.addCleanup(sys.path.remove, str(CLI.parent))
+        from core import config, keycheck
+
+        seen = []
+
+        class Vendor(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                seen.append(self.path)
+                code = int(self.headers["Authorization"].rsplit("-", 1)[1])
+                self.send_response(code)
+                if code == 302:
+                    self.send_header("Location", "/elsewhere")
+                self.end_headers()
+                self.wfile.write(b"API key not valid" if code == 400 else b"{}")
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Vendor)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        env = {"XDG_CONFIG_HOME": self.env["XDG_CONFIG_HOME"], "no_proxy": "*"}
+        check = (f"http://127.0.0.1:{server.server_port}/models", "Authorization", "Bearer ")
+        with mock.patch.dict(os.environ, env), mock.patch.dict(keycheck.CHECKS, ZAI_API_KEY=check):
+            os.environ.pop("DOLJABI_NO_KEY_CHECK", None)
+            for code, verdict in ((200, True), (401, False), (400, False), (403, None), (500, None), (302, None)):
+                self.assertIs(keycheck.accepted("ZAI_API_KEY", f"complete-{code}"), verdict, code)
+            self.assertNotIn("/elsewhere", seen)
+            self.assertTrue(keycheck.save_key("ZAI_API_KEY", "complete-200"))
+            with self.assertRaises(keycheck.BadKey):
+                keycheck.save_key("ZAI_API_KEY", "complete-401")
+            self.assertEqual(config.secret("ZAI_API_KEY"), "complete-200")
 
     def test_key_web_form_details(self):
         import socket
@@ -361,7 +417,7 @@ class Case(unittest.TestCase):
                 get(data, **headers)
             self.assertEqual(e.exception.code, code)
             e.exception.close()
-        self.assertIn(b"Key saved", get(b"value=k").read())
+        self.assertIn(b"Key saved", get(b"value=complete-key").read())
 
     def test_failed_check_goes_back_to_the_worker_by_itself(self):
         # The fake writes what its prompt says, and the output of the check is part of the next prompt.

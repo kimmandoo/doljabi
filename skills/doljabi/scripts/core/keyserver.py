@@ -19,7 +19,8 @@ import webbrowser
 
 from .agents import KEY_PAGES
 from .common import Fail
-from .config import check_key_name, key_file, key_users, set_key
+from .config import check_key_name, key_file, key_users
+from .keycheck import BadKey, save_key
 
 TIMEOUT = 600  # seconds the form stays open
 
@@ -35,7 +36,11 @@ TEXT = {
         "note": "Saved only on this computer, in <code>$file</code>. It never enters the chat.",
         "done": "Key saved",
         "done_note": "You can close this tab. Your agent carries on by itself.",
-        "empty": "That does not look like a key. Paste it as one line, without spaces.",
+        "unchecked": "The key could not be tested with its provider, so make sure you pasted the right one.",
+        "checking": "Checking…",
+        "shape": "That is not a complete key. Copy the whole key again, as one line.",
+        "other": "That is a line for $other, but this form is for $name.",
+        "rejected": "The provider rejected this key, so it was not saved. Check that it is the right one.",
         "failed": "The key could not be saved: $error",
         "closed": "This form has closed. Ask your agent to open a new one.",
     },
@@ -50,7 +55,11 @@ TEXT = {
         "note": "이 컴퓨터의 <code>$file</code>에만 저장되며, 채팅에는 남지 않습니다.",
         "done": "저장했습니다",
         "done_note": "이 탭은 닫아도 됩니다. 에이전트가 알아서 이어서 진행합니다.",
-        "empty": "키 형식이 아닙니다. 공백 없이 한 줄로 붙여넣어 주세요.",
+        "unchecked": "제공사에 확인하지는 못했습니다. 맞는 키를 넣었는지 한 번 확인해 주세요.",
+        "checking": "확인 중…",
+        "shape": "완전한 키가 아닙니다. 키 전체를 한 줄로 다시 복사해 주세요.",
+        "other": "$other 값입니다. 이 창은 $name 전용입니다.",
+        "rejected": "제공사가 거부한 키라서 저장하지 않았습니다. 맞는 키인지 확인해 주세요.",
         "failed": "키를 저장하지 못했습니다: $error",
         "closed": "만료된 입력 창입니다. 에이전트에게 새로 열어 달라고 하세요.",
     },
@@ -96,19 +105,19 @@ $body
 FORM = string.Template("""<h1>$title</h1>
 <p class="name"><code>$name</code></p>$users
 <form method="post"><label for="value">$label</label>
-<div class="field"><input id="value" type="password" name="value" required autofocus autocomplete="off"
+<div class="field"><input id="value" type="password" name="value" required autofocus autocomplete="new-password"
 spellcheck="false" autocapitalize="off"$invalid><button type="button" id="peek" hidden>$show</button></div>$error
 <button class="save">$save</button></form>
 <p class="note">$note</p>$get
 <script nonce="$nonce">
 const v=document.getElementById("value"),b=document.getElementById("peek");b.hidden=false;
 b.onclick=()=>{const s=v.type=="password";v.type=s?"text":"password";b.textContent=s?"$hide":"$show";v.focus()};
-document.querySelector("form").onsubmit=()=>{v.type="password";document.querySelector(".save").disabled=true};
+document.querySelector("form").onsubmit=()=>{v.type="password";const s=document.querySelector(".save");s.disabled=true;s.textContent="$checking"};
 </script>""")
 
 
 def marker(name):
-    """Locked while a form is open; contains "saved" once a key arrived."""
+    """Locked while a form is open; contains "saved" or "unchecked" once a key arrived."""
     return key_file().parent / f".form-{name}"
 
 
@@ -149,7 +158,7 @@ def start(name):
 
 
 def wait(name, timeout):
-    """'saved', 'closed' without a key, or 'open' if the timeout came first."""
+    """'saved', 'unchecked' if it was saved untested, 'closed' without a key, or 'open' if the timeout came first."""
     check_key_name(name)
     end = time.time() + timeout
     try:
@@ -159,12 +168,13 @@ def wait(name, timeout):
     with f:
         while True:
             f.seek(0)
-            if f.read() == "saved":
-                return "saved"
+            state = f.read()
+            if state:
+                return state
             with contextlib.suppress(BlockingIOError):
                 fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 f.seek(0)
-                return "saved" if f.read() == "saved" else "closed"
+                return f.read() or "closed"
             if time.time() >= end:
                 return "open"
             time.sleep(0.3)
@@ -252,17 +262,17 @@ def serve(name):
             except ValueError:
                 n = 0
             form = urllib.parse.parse_qs(self.rfile.read(n).decode(errors="replace"))
-            value = (form.get("value") or [""])[0].strip()
+            value = (form.get("value") or [""])[0]
             with once:
                 if done.is_set():
                     return self.page(404, "gone", lambda text, _: f"<h1>{text['closed']}</h1>")
                 try:
-                    set_key(name, value)
-                except Fail:
-                    return self.form(400, "empty")
+                    checked = save_key(name, value)
+                except BadKey as e:
+                    return self.form(400, e.problem, name=name, **e.values)
                 except OSError as e:
                     return self.form(500, "failed", error=e.strerror or type(e).__name__)
-                mark.write("saved")
+                mark.write("saved" if checked else "unchecked")
                 mark.flush()
                 done.set()
             try:
@@ -271,7 +281,8 @@ def serve(name):
                     "done",
                     lambda text, _: (
                         f'<h1>{text["done"]}</h1><p class="name"><code>{html.escape(name)}</code></p>'
-                        f'<p class="note">{text["done_note"]}</p>'
+                        + ("" if checked else f'<p class="error">{text["unchecked"]}</p>')
+                        + f'<p class="note">{text["done_note"]}</p>'
                     ),
                 )
             finally:

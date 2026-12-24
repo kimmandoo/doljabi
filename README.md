@@ -127,21 +127,21 @@ On WSL, Windows builds under `/mnt/` are skipped because they cannot edit Linux 
 The agent runs `key web`, which opens a form in your browser. Paste the key and save; the agent notices and carries on. The key never enters the chat. If no browser opens, use the one-time `http://127.0.0.1:...` link the agent shows you. The form accepts one save and closes after 10 minutes. The commands behind it are:
 
 ```bash
-doljabi.py key web ZAI_API_KEY    # form in your browser; the key stays out of the chat
-doljabi.py key wait ZAI_API_KEY   # returns once the key is saved
+doljabi.py key web glm            # form in your browser; the key stays out of the chat
+doljabi.py key wait glm           # returns once the key is saved
 doljabi.py key set ZAI_API_KEY    # hidden prompt in a terminal
 doljabi.py key list     # which keys are set, and which agents use them
 doljabi.py key unset ZAI_API_KEY
 ```
 
-Keys are stored in `~/.config/doljabi/env` (mode `0600`). An environment variable of the same name wins over the file. A saved key is passed only to the agents that read it, and sandboxed agents cannot open the file. `key list` never prints values. You can also `export ZAI_API_KEY=...`, but every worker inherits exported variables.
+Keys are stored in `~/.config/doljabi/env` (mode `0600`). You can name the agent instead of the variable (`key web glm`), and a variable that no agent reads is refused. Before saving, doljabi tests the key with its provider where it can (Z.ai, DeepSeek, Anthropic, OpenAI, Google, xAI, Mistral) and does not save one that is rejected. A saved key wins over an environment variable of the same name. A saved key is passed only to the agents that read it, and sandboxed agents cannot open the file. `key list` never prints values. You can also `export ZAI_API_KEY=...`, but every worker inherits exported variables.
 
 | Variable | Used by |
 |---|---|
 | `ZAI_API_KEY` | `glm` (required), `zcode` |
 | `DEEPSEEK_API_KEY` | `deepseek` (required), `dsh` |
 | `CODEX_API_KEY` / `ANTHROPIC_API_KEY` | `codex` / `claude` |
-| `GEMINI_API_KEY` `XAI_API_KEY` `MISTRAL_API_KEY` `KIMI_API_KEY` `DASHSCOPE_API_KEY` `MINIMAX_API_KEY` | `gemini` `grok` `vibe` `kimi` `qwen` `minimax` |
+| `GEMINI_API_KEY` `XAI_API_KEY` `MISTRAL_API_KEY` `KIMI_API_KEY` `DASHSCOPE_API_KEY` `MCODE_PROVIDER_API_KEY` | `gemini` `grok` `vibe` `kimi` `qwen` `minimax` |
 | `CURSOR_API_KEY` `COPILOT_GITHUB_TOKEN` `FACTORY_API_KEY` `JUNIE_API_KEY` | `cursor` `copilot` `droid` `junie` |
 
 The optional variables come from each CLI's documentation and have not all been run; a CLI that wants its key another way still needs its own login.

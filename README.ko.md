@@ -127,21 +127,21 @@ WSL에서는 `/mnt/` 아래의 Windows용 CLI를 건너뜁니다. Linux 파일�
 에이전트가 `key web`을 실행하면 브라우저에 입력 창이 열립니다. 키를 붙여넣고 저장하면 에이전트가 알아서 이어서 진행합니다. 키는 채팅에 남지 않습니다. 브라우저가 열리지 않으면 에이전트가 알려 주는 일회용 `http://127.0.0.1:...` 링크를 여세요. 창은 한 번 저장하거나 10분이 지나면 닫힙니다. 내부적으로 쓰는 명령은 다음과 같습니다.
 
 ```bash
-doljabi.py key web ZAI_API_KEY    # 브라우저 입력 창, 키가 채팅에 남지 않음
-doljabi.py key wait ZAI_API_KEY   # 키가 저장되면 반환
+doljabi.py key web glm            # 브라우저 입력 창, 키가 채팅에 남지 않음
+doljabi.py key wait glm           # 키가 저장되면 반환
 doljabi.py key set ZAI_API_KEY    # 터미널의 숨김 입력
 doljabi.py key list     # 설정된 키와 그 키를 쓰는 에이전트
 doljabi.py key unset ZAI_API_KEY
 ```
 
-키는 `~/.config/doljabi/env`(권한 `0600`)에 저장됩니다. 같은 이름의 환경 변수가 있으면 파일보다 우선합니다. 저장한 키는 그 키를 읽는 에이전트에만 전달되고, 샌드박스 안의 에이전트는 이 파일을 열 수 없습니다. `key list`는 값을 출력하지 않습니다. `export ZAI_API_KEY=...`로 설정해도 되지만, export한 변수는 모든 워커가 물려받습니다.
+키는 `~/.config/doljabi/env`(권한 `0600`)에 저장됩니다. 변수명 대신 에이전트 이름을 써도 되고(`key web glm`), 어떤 에이전트도 읽지 않는 변수명은 거부합니다. 저장하기 전에 가능한 경우(Z.ai, DeepSeek, Anthropic, OpenAI, Google, xAI, Mistral) 제공사에 키가 유효한지 확인하고, 거부된 키는 저장하지 않습니다. 저장한 키는 같은 이름의 환경 변수보다 우선합니다. 저장한 키는 그 키를 읽는 에이전트에만 전달되고, 샌드박스 안의 에이전트는 이 파일을 열 수 없습니다. `key list`는 값을 출력하지 않습니다. `export ZAI_API_KEY=...`로 설정해도 되지만, export한 변수는 모든 워커가 물려받습니다.
 
 | 변수 | 쓰는 에이전트 |
 |---|---|
 | `ZAI_API_KEY` | `glm`(필수), `zcode` |
 | `DEEPSEEK_API_KEY` | `deepseek`(필수), `dsh` |
 | `CODEX_API_KEY` / `ANTHROPIC_API_KEY` | `codex` / `claude` |
-| `GEMINI_API_KEY` `XAI_API_KEY` `MISTRAL_API_KEY` `KIMI_API_KEY` `DASHSCOPE_API_KEY` `MINIMAX_API_KEY` | `gemini` `grok` `vibe` `kimi` `qwen` `minimax` |
+| `GEMINI_API_KEY` `XAI_API_KEY` `MISTRAL_API_KEY` `KIMI_API_KEY` `DASHSCOPE_API_KEY` `MCODE_PROVIDER_API_KEY` | `gemini` `grok` `vibe` `kimi` `qwen` `minimax` |
 | `CURSOR_API_KEY` `COPILOT_GITHUB_TOKEN` `FACTORY_API_KEY` `JUNIE_API_KEY` | `cursor` `copilot` `droid` `junie` |
 
 선택 변수는 각 CLI 문서를 따랐으며 모두 실행해 보지는 못했습니다. 키를 다른 방식으로 받는 CLI는 자체 로그인이 필요할 수 있습니다.

@@ -37,11 +37,14 @@ Use one worker unless the pieces are truly independent: parallel workers must
 not edit the same files or rely on an interface that is not committed yet. For
 dependent work, merge the first piece before starting the next.
 
-If an agent needs an API key, run `$D key web NAME`. It opens a form in the
+If an agent needs an API key, run `$D key web AGENT`, with the
+agent's name so that the right variable is set. It opens a form in the
 user's browser; say so in one line and pass on the URL in case it did not open.
-Then run `$D key wait NAME`, which returns once the key is saved, and carry on.
+Then run `$D key wait AGENT`, which returns once the key is saved, and carry on.
+A key its vendor rejects is not saved; the form asks again. If a worker later
+fails with an authentication error, open the form again rather than retrying.
 Never ask for a key in the chat. If one is pasted anyway, pipe it to
-`$D key set NAME`, do not repeat it, and say that it stays in the history.
+`$D key set AGENT`, do not repeat it, and say that it stays in the history.
 
 ## 2. Dispatch
 

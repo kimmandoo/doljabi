@@ -75,7 +75,7 @@ AGENTS = {
     "kimi": acp("moonshot", "kimi", "acp", npm="@moonshot-ai/kimi-code", keys=("KIMI_API_KEY",)),
     "qwen": acp("alibaba", "qwen", "--acp", npm="@qwen-code/qwen-code", keys=("DASHSCOPE_API_KEY",)),
     "dsh": acp("deepseek", "dsh", "acp", npm="@deepseek-ai/dsh", keys=("DEEPSEEK_API_KEY",)),
-    "minimax": acp("minimax", "code-acp", "acp", npm="@minimax-ai/code-acp", keys=("MINIMAX_API_KEY",)),
+    "minimax": acp("minimax", "code-acp", "acp", npm="@minimax-ai/code-acp", keys=("MCODE_PROVIDER_API_KEY",)),
     "grok": acp(
         "xai",
         "grok",

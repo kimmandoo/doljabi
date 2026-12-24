@@ -28,10 +28,10 @@ from .config import (
     registry,
     reviewers,
     saved_keys,
-    set_key,
     spec_of,
     unset_key,
 )
+from .keycheck import key_name, save_key
 from .prompts import READ_RULES, REVIEW_RULES, WORK_RULES, check_failure, findings_text, restate
 from .store import alive, new_task, read_task, save
 from .supervisor import launch
@@ -131,7 +131,7 @@ def cmd_doctor(st, a):
         if not find_bin(agent, spec):
             absent.append(agent)
         elif lack:
-            unavailable[agent] = f"needs an API key: run key web {lack[0]}, then key wait {lack[0]}"
+            unavailable[agent] = f"needs an API key: run key web {agent}, then key wait {agent}"
         else:
             ready[agent] = {"vendor": spec.get("vendor") or "depends on model"}
             if spec.get("model"):
@@ -160,11 +160,13 @@ def cmd_key(st, a):
         names = sorted(set(used) | set(saved))
         keys = {}
         for n in names:
-            where = "environment" if os.environ.get(n) else "key file" if n in saved else None
+            where = "key file" if n in saved else "environment" if os.environ.get(n) else None
             keys[n] = {"set": where or False, **used.get(n, {"agents": []})}
         return {"keys": keys, "file": str(key_file())}
     if not a.name:
-        raise Fail(f"key {a.action} needs a NAME, for example ZAI_API_KEY")
+        raise Fail(f"key {a.action} needs an agent, such as glm, or a variable, such as ZAI_API_KEY")
+    if a.action != "unset" or a.name in registry():  # an old, unknown name can still be removed
+        a.name = key_name(a.name)
     if a.action == "unset":
         unset_key(a.name)
         return {"removed": a.name}
@@ -172,6 +174,7 @@ def cmd_key(st, a):
         url = keyserver.start(a.name)
         opened = keyserver.open_browser(url)
         return {
+            "key": a.name,
             "url": url,
             "browser_opened": opened,
             "next": ("the form is open in the user's browser" if opened else "give the user this URL to open")
@@ -184,13 +187,18 @@ def cmd_key(st, a):
         if state == "open":
             return {"saved": False, "next": f"the form is still open; run key wait {a.name} again"}
         agents = [x for x in key_users(a.name) if find_bin(x, spec_of(x)) and not missing_env(spec_of(x))]
-        return {"saved": a.name, "ready": agents}
+        return {"saved": a.name, "tested": state == "saved", "ready": agents}
     if sys.stdin.isatty():
         value = getpass.getpass(f"{a.name} (input is hidden): ").strip()
     else:
         value = sys.stdin.read().strip()
-    set_key(a.name, value)
-    return {"saved": a.name, "file": str(key_file()), "next": "run doctor to see which agents are ready"}
+    tested = save_key(a.name, value)
+    return {
+        "saved": a.name,
+        "tested": bool(tested),
+        "file": str(key_file()),
+        "next": "run doctor to see which agents are ready",
+    }
 
 
 def cmd_probe(st, a):

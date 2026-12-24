@@ -96,8 +96,8 @@ def saved_keys():
 
 
 def secret(name):
-    """The environment wins over the key file."""
-    return os.environ.get(name) or saved_keys().get(name, "")
+    """A key saved for doljabi wins, so a forgotten variable in a shell profile cannot replace it."""
+    return saved_keys().get(name) or os.environ.get(name, "")
 
 
 def write_keys(keys):
@@ -162,9 +162,7 @@ def need_agent(agent):
         raise Fail(f'{agent} CLI ({spec["command"][0]}) not found; {hint}, or set "bin" for it in the config')
     if missing_env(spec):
         names = ", ".join(missing_env(spec))
-        raise Fail(
-            f"{agent} needs an API key: {names}. Run key web {missing_env(spec)[0]}, then key wait {missing_env(spec)[0]}"
-        )
+        raise Fail(f"{agent} needs an API key: {names}. Run key web {agent}, then key wait {agent}")
     return spec, b
 
 

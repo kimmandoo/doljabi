@@ -17,6 +17,7 @@ skills/doljabi/
     commands.py, cli.py     Subcommands and argument parsing
     watch.py                Live terminal view
     keyserver.py            Local form for API keys
+    keycheck.py             Catches wrong API keys before saving
     store.py                Task records and locks
     prompts.py, common.py   Agent instructions, shared helpers
 tests/
