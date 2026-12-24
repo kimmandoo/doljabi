@@ -5,7 +5,8 @@ type     codex | claude: native adapters. acp: Agent Client Protocol over stdio.
 command  argv; command[0] is looked up on PATH.
 vendor   who made the model; None when the CLI can route to many vendors.
 env      extra variables; "$NAME" copies NAME from the user's environment or key file.
-keys     optional API key variables passed on to this agent only, from the environment or key file.
+keys     optional API key variables: saved ones are passed on, exported ones only if the user picks them.
+login_env  variables that carry the CLI's own login, so they stay.
 """
 
 # Where a person creates each key; shown as a link on the key form.
@@ -64,7 +65,8 @@ AGENTS = {
         "vendor": "anthropic",
         "command": ["claude"],
         "npm": "@anthropic-ai/claude-code",
-        "keys": ["ANTHROPIC_API_KEY"],
+        "keys": ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"],
+        "login_env": ["CLAUDE_CODE_OAUTH_TOKEN"],
     },
     # Models from vendors that document Claude Code as a supported client.
     "glm": claude_compatible("zai", "https://api.z.ai/api/anthropic", "$ZAI_API_KEY", "glm-5.4[1m]"),
@@ -72,8 +74,14 @@ AGENTS = {
         "deepseek", "https://api.deepseek.com/anthropic", "$DEEPSEEK_API_KEY", "deepseek-flash[1m]"
     ),
     # Vendors' own CLIs.
-    "kimi": acp("moonshot", "kimi", "acp", npm="@moonshot-ai/kimi-code", keys=("KIMI_API_KEY",)),
-    "qwen": acp("alibaba", "qwen", "--acp", npm="@qwen-code/qwen-code", keys=("DASHSCOPE_API_KEY",)),
+    "kimi": acp("moonshot", "kimi", "acp", npm="@moonshot-ai/kimi-code", keys=("KIMI_API_KEY", "KIMI_MODEL_API_KEY")),
+    "qwen": acp(
+        "alibaba",
+        "qwen",
+        "--acp",
+        npm="@qwen-code/qwen-code",
+        keys=("DASHSCOPE_API_KEY", "BAILIAN_CODING_PLAN_API_KEY", "OPENAI_API_KEY"),
+    ),
     "dsh": acp("deepseek", "dsh", "acp", npm="@deepseek-ai/dsh", keys=("DEEPSEEK_API_KEY",)),
     "minimax": acp("minimax", "code-acp", "acp", npm="@minimax-ai/code-acp", keys=("MCODE_PROVIDER_API_KEY",)),
     "grok": acp(
@@ -85,7 +93,7 @@ AGENTS = {
         auth=("cached_token", "xai.api_key"),
         keys=("XAI_API_KEY",),
     ),
-    "gemini": acp("google", "gemini", "--acp", npm="@google/gemini-cli", keys=("GEMINI_API_KEY",)),
+    "gemini": acp("google", "gemini", "--acp", npm="@google/gemini-cli", keys=("GEMINI_API_KEY", "GOOGLE_API_KEY")),
     "agy": acp("google", "agy", "acp"),
     "vibe": acp("mistral", "vibe-acp", keys=("MISTRAL_API_KEY",)),
     "zcode": {

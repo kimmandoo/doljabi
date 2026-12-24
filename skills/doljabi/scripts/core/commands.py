@@ -14,9 +14,13 @@ import time
 from pathlib import Path
 
 from . import keyserver
-from .adapters import ACP_CLIENT, can_guard, child_env, guard
+from .adapters import ACP_CLIENT, can_guard, can_hide_keys, child_env, guard
 from .common import GIT_NO_HOOKS, Fail, git
 from .config import (
+    check_key_name,
+    choice_hint,
+    choices,
+    choose,
     codex_models,
     find_bin,
     key_file,
@@ -28,7 +32,9 @@ from .config import (
     registry,
     reviewers,
     saved_keys,
+    secret,
     spec_of,
+    undecided,
     unset_key,
 )
 from .keycheck import key_name, save_key
@@ -115,6 +121,7 @@ def agent_fields(st, agent, model):
         "bin": b,
         "model": model or spec.get("model"),
         "guarded": can_guard(spec),
+        "hide_keys": can_hide_keys(spec),
         "protect": [str(st.repo), str(Path(common).resolve()), str(st.root)],
     }
 
@@ -125,11 +132,13 @@ def unguarded(t):
 
 
 def cmd_doctor(st, a):
-    ready, unavailable, absent = {}, {}, []
+    ready, unavailable, absent, ask = {}, {}, [], {}
     for agent, spec in registry().items():
         lack = missing_env(spec)
         if not find_bin(agent, spec):
             absent.append(agent)
+        elif undecided(spec):
+            ask[agent] = choice_hint(agent, spec)
         elif lack:
             unavailable[agent] = f"needs an API key: run key web {agent}, then key wait {agent}"
         else:
@@ -140,11 +149,29 @@ def cmd_doctor(st, a):
                 ready[agent]["guarded"] = can_guard(spec)
     return {
         "ready": ready,
+        **({"needs_choice": ask} if ask else {}),
         "unavailable": unavailable,
         "not_installed": absent,
         "reviewers": reviewers(),
         "max_workers": max_workers(),
     }
+
+
+def use_key(agent, picked):
+    spec = spec_of(agent)
+    if key_names(spec)[0]:
+        raise Fail(f"{agent} always uses {key_names(spec)[0][0]}")
+    if not picked:
+        raise Fail(f"say what {agent} should use: login, or one or more variable names")
+    names = [] if picked == ["login"] else picked
+    for n in names:
+        if spec.get("keys") and n not in spec["keys"]:
+            raise Fail(f"{agent} reads {', '.join(spec['keys'])}, not {n}")
+        check_key_name(n)
+        if not secret(n):
+            raise Fail(f"{n} is neither saved nor in the environment")
+    choose(agent, names)
+    return {"agent": agent, "uses": names or "its own login"}
 
 
 def cmd_key(st, a):
@@ -162,9 +189,14 @@ def cmd_key(st, a):
         for n in names:
             where = "key file" if n in saved else "environment" if os.environ.get(n) else None
             keys[n] = {"set": where or False, **used.get(n, {"agents": []})}
-        return {"keys": keys, "file": str(key_file())}
+        picked = {k: v or "login" for k, v in choices().items()}
+        return {"keys": keys, "choices": picked, "file": str(key_file())}
     if not a.name:
         raise Fail(f"key {a.action} needs an agent, such as glm, or a variable, such as ZAI_API_KEY")
+    if a.action == "use":
+        return use_key(a.name, a.choice)
+    if a.action in ("web", "set") and a.name in registry() and not spec_of(a.name).get("use", True):
+        choose(a.name, None)  # entering a key for an agent replaces its earlier choice of the login
     if a.action != "unset" or a.name in registry():  # an old, unknown name can still be removed
         a.name = key_name(a.name)
     if a.action == "unset":
@@ -361,11 +393,14 @@ def cmd_review(st, a):
                     and reg[x].get("vendor") != t["vendor"]
                     and find_bin(x, reg[x])
                     and not missing_env(reg[x])
+                    and not undecided(reg[x])
                 ),
                 None,
             )
         if not agent:
-            raise Fail("no reviewer from another vendor is ready; name one the user accepts with --agent")
+            raise Fail(
+                "no reviewer from another vendor is ready; see doctor, or name one the user accepts with --agent"
+            )
         fields = agent_fields(st, agent, a.model)
         diff = git("diff", t["base"], t["sha"], cwd=t["cwd"])
         if len(diff.encode()) > MAX_INLINE_DIFF:

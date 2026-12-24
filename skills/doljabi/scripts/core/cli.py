@@ -44,12 +44,13 @@ def main():
         return s
 
     s = add("key", c.cmd_key, "save, list or remove API keys (values are never printed)")
-    s.add_argument("action", choices=["web", "wait", "set", "list", "unset"])
+    s.add_argument("action", choices=["web", "wait", "use", "set", "list", "unset"])
     s.add_argument(
         "name",
         nargs="?",
         help="agent, such as glm, or variable, such as ZAI_API_KEY",
     )
+    s.add_argument("choice", nargs="*", help="for use: login, or the variables this agent should get")
     s.add_argument("--timeout", type=seconds, default=c.WAIT, help="for wait")
     add("doctor", c.cmd_doctor, "show which agents can be used")
     s = add("probe", c.cmd_probe, "open a session with an agent and list its models")
@@ -64,7 +65,9 @@ def main():
     s.add_argument("--fixes", type=count, default=0, help="times the worker may retry by itself when --verify fails")
     s.add_argument("--wait", action="store_true", help="return the result, not just the id")
     s.add_argument("--model")
-    s.add_argument("--timeout", type=seconds, default=1800)
+    s.add_argument(
+        "--timeout", type=seconds, default=1800, help="seconds for each step: the agent, its check, each retry"
+    )
     s = add("send", c.cmd_send, "continue a worker's session with a follow-up", True)
     s.add_argument("message", nargs="?", help="file, or - for stdin; the output of a failed check is added by itself")
     s.add_argument("--findings", help="also send findings of the latest review: all, or numbers such as 1,3")

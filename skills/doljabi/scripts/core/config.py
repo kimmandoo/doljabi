@@ -46,7 +46,32 @@ def registry():
         ):
             raise Fail(f"config entry {name} needs type (codex, claude, acp or exec) and a command list")
         out[name] = a
+    for name, use in choices().items():
+        if name in out:
+            out[name]["use"] = use
     return out
+
+
+def choice_file():
+    return key_file().parent / "choices.json"
+
+
+def choices():
+    """Which key variables the user picked per agent; an empty list means the agent's own login."""
+    try:
+        data = json.loads(choice_file().read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def choose(agent, names):
+    """Remember the user's pick; None forgets it."""
+    with key_lock():
+        data = {k: v for k, v in choices().items() if k != agent}
+        if names is not None:
+            data[agent] = names
+        replace_file(choice_file(), json.dumps(data, indent=1))
 
 
 def spec_of(agent):
@@ -100,13 +125,16 @@ def secret(name):
     return saved_keys().get(name) or os.environ.get(name, "")
 
 
-def write_keys(keys):
-    path = key_file()
+def replace_file(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".env.")  # mkstemp creates it as 0600
     with os.fdopen(fd, "w") as f:
-        f.write("".join(f"{k}={v}\n" for k, v in sorted(keys.items())))
+        f.write(text)
     os.replace(tmp, path)
+
+
+def write_keys(keys):
+    replace_file(key_file(), "".join(f"{k}={v}\n" for k, v in sorted(keys.items())))
 
 
 def check_key_name(name):
@@ -143,7 +171,34 @@ def unset_key(name):
 def key_names(spec):
     """(required, optional) variable names an agent reads its API key from."""
     required = [v[1:] for v in spec.get("env", {}).values() if v.startswith("$")]
-    return required, [n for n in spec.get("keys", []) if n not in required]
+    optional = dict.fromkeys([*spec.get("keys", []), *spec.get("use", [])])
+    return required, [n for n in optional if n not in required]
+
+
+def is_key(name):
+    """Whether a variable holds a credential for an AI service, as far as its name tells."""
+    return bool(re.search(r"_(API_KEY|AUTH_TOKEN|OAUTH_TOKEN)$", name)) or any(
+        name in spec.get("keys", []) for spec in AGENTS.values()
+    )
+
+
+def active_keys(spec):
+    """Optional keys to pass on: the user's pick, else those saved for doljabi."""
+    if "use" in spec:
+        return [n for n in spec["use"] if secret(n)]
+    saved = saved_keys()
+    return [n for n in spec.get("keys", []) if n in saved]
+
+
+def undecided(spec):
+    """Exported keys this agent could use, if the user has not said whether it should."""
+    if "use" in spec or key_names(spec)[0] or active_keys(spec):
+        return []
+    if spec.get("keys"):
+        return [n for n in spec["keys"] if os.environ.get(n)]
+    if spec.get("vendor"):
+        return []
+    return sorted(n for n in os.environ if is_key(n) and os.environ[n] and n not in spec.get("env", {}))
 
 
 def key_users(name):
@@ -151,7 +206,7 @@ def key_users(name):
 
 
 def missing_env(spec):
-    return [n for n in key_names(spec)[0] if not secret(n)]
+    return [n for n in key_names(spec)[0] + spec.get("use", []) if not secret(n)]
 
 
 def need_agent(agent):
@@ -163,7 +218,16 @@ def need_agent(agent):
     if missing_env(spec):
         names = ", ".join(missing_env(spec))
         raise Fail(f"{agent} needs an API key: {names}. Run key web {agent}, then key wait {agent}")
+    if undecided(spec):
+        raise Fail(f"{agent}: {choice_hint(agent, spec)}")
     return spec, b
+
+
+def choice_hint(agent, spec):
+    return (
+        f"ask the user once: its own login, or {' or '.join(undecided(spec))} from the environment (an API key can be "
+        f"billed separately from a subscription)? Then run key use {agent} login, or key use {agent} NAME"
+    )
 
 
 def max_workers():

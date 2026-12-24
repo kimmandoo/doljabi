@@ -18,7 +18,7 @@ open(os.environ["FAKE_LOG"], "a").write(
             "argv": a,
             "prompt": prompt,
             "leak": "ANTIGRAVITY_X" in os.environ,
-            "env": {k: v for k, v in os.environ.items() if k.startswith(("ANTHROPIC_", "CLAUDE_"))},
+            "env": {k: v for k, v in os.environ.items() if k.startswith(("ANTHROPIC_", "CLAUDE_")) or "API_KEY" in k},
         }
     )
     + "\n"
@@ -41,6 +41,11 @@ else:
     if "HANG" in prompt:
         subprocess.Popen(["sleep", "987"])
         time.sleep(60)
+    for f in re.findall(r"READ (\S+)", prompt):
+        try:
+            out += open(f).read()
+        except OSError:
+            out += " unreadable"
     if "NEST" in prompt:
         out = subprocess.run([sys.executable, os.environ["CLI"], "status"], capture_output=True, text=True).stdout
 fail = "BOOM" in prompt

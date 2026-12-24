@@ -134,7 +134,9 @@ doljabi.py key list     # which keys are set, and which agents use them
 doljabi.py key unset ZAI_API_KEY
 ```
 
-Keys are stored in `~/.config/doljabi/env` (mode `0600`). You can name the agent instead of the variable (`key web glm`), and a variable that no agent reads is refused. Before saving, doljabi tests the key with its provider where it can (Z.ai, DeepSeek, Anthropic, OpenAI, Google, xAI, Mistral) and does not save one that is rejected. A saved key wins over an environment variable of the same name. A saved key is passed only to the agents that read it, and sandboxed agents cannot open the file. `key list` never prints values. You can also `export ZAI_API_KEY=...`, but every worker inherits exported variables.
+Keys are stored in `~/.config/doljabi/env` (mode `0600`). You can name the agent instead of the variable (`key web glm`), and a variable that no agent reads is refused. Before saving, doljabi tests the key with its provider where it can (Z.ai, DeepSeek, Anthropic, OpenAI, Google, xAI, Mistral) and does not save one that is rejected. A saved key wins over an environment variable of the same name. A saved key is passed only to the agents that read it, and with bubblewrap installed no agent can open the file. `key list` never prints values. You can also `export ZAI_API_KEY=...`.
+
+If you have exported a key that an agent could use instead of its login, doljabi asks you once which to use, because an API key can be billed separately from a subscription. Change it any time with `key use claude login` or `key use claude ANTHROPIC_API_KEY`. Keys meant for other agents are never passed on.
 
 | Variable | Used by |
 |---|---|
@@ -153,8 +155,8 @@ Read this before you point doljabi at private code.
 - **Your code leaves your machine.** Each task goes to that agent's vendor and uses your account's quota.
 - **Check commands are not sandboxed.** `--verify` runs with your permissions.
 - **Shell access varies.** Codex uses its own sandbox. `claude`, `glm` and `deepseek` get no shell. Other agents are refused when they ask, but some, such as OpenCode, run commands without asking.
-- **bubblewrap has limits.** It keeps ACP and command agents from writing to your checkout and git data. It does not protect the rest of your home folder or the network.
-- **Workers inherit your environment variables.** Stored logins are never read, and `glm` and `deepseek` never see your Anthropic login.
+- **bubblewrap has limits.** It keeps ACP and command agents from writing to your checkout and git data. It does not protect the rest of your home folder or the network. For every agent it hides doljabi's saved keys; without it, agents that can read your files can read those too.
+- **Workers inherit your environment variables,** except API keys (`*_API_KEY`, `*_AUTH_TOKEN` and the ones listed above) that you did not choose for them. Other secrets, such as cloud credentials, are passed on. Stored logins are never read, and `glm` and `deepseek` never see your Anthropic login.
 
 Task records and worktrees live in `~/.local/state/doljabi/`.
 

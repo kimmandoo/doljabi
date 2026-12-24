@@ -53,7 +53,6 @@ def supervise(d):
     t = read_task(d)
     t["pid"] = os.getpid()
     save(d, t)
-    deadline = time.time() + t["timeout"]
 
     def run(argv, stdin, out, err, shell=False, env=None):
         """Return an exit code, or 'stopped' / 'timeout'. Sleeps until the child exits; no polling."""
@@ -74,7 +73,8 @@ def supervise(d):
         if halt["reason"]:  # signalled while starting
             kill(signal.SIGTERM)
         else:
-            signal.setitimer(signal.ITIMER_REAL, max(deadline - time.time(), 0.01))
+            # For each step, so a slow start leaves a retry its full time.
+            signal.setitimer(signal.ITIMER_REAL, t["timeout"])
         p.wait()
         signal.setitimer(signal.ITIMER_REAL, 0)
         # Sweep the group even on success, so no stray child keeps editing the worktree.
@@ -101,6 +101,8 @@ def supervise(d):
             git("clean", "-fdq", cwd=t["cwd"])
         if rc in ("stopped", "timeout"):
             t["status"] = rc
+            if rc == "timeout":
+                t["error"] = f"the agent was still working after {t['timeout']} seconds; send continues its session"
         elif tampered:
             t["status"], t["error"] = "failed", "a read-only agent changed the worktree; its changes were discarded"
         elif rc or error:
@@ -128,6 +130,10 @@ def supervise(d):
                     git("clean", "-fdq", cwd=t["cwd"])
                     if vrc in ("stopped", "timeout"):
                         t["status"] = vrc
+                        if vrc == "timeout":
+                            t["error"] = (
+                                f"the check ran longer than {t['timeout']} seconds; the work itself is committed"
+                            )
                     elif vrc:
                         t["status"] = "verify_failed"
             if t["status"] == "running":

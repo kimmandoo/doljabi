@@ -43,6 +43,8 @@ user's browser; say so in one line and pass on the URL in case it did not open.
 Then run `$D key wait AGENT`, which returns once the key is saved, and carry on.
 A key its vendor rejects is not saved; the form asks again. If a worker later
 fails with an authentication error, open the form again rather than retrying.
+If `doctor` lists an agent under `needs_choice`, ask the user that question before
+using it and record the answer with `$D key use`; it is asked only once.
 Never ask for a key in the chat. If one is pasted anyway, pipe it to
 `$D key set AGENT`, do not repeat it, and say that it stays in the history.
 
@@ -62,6 +64,7 @@ $D start /tmp/question.md --agent claude --title "Auth options" --read-only --wa
   permissions and no sandbox. Always give one if the project has a check. A new
   worktree lacks ignored files such as `node_modules`, so include setup.
 - `--fixes N` returns a failed check to the worker up to N times without you.
+  Every step has its own time limit (`--timeout`, 30 minutes).
 - `--wait` returns the result in the same call. For parallel workers leave it
   out, then call `$D wait` until nothing is `running`: it returns as soon as one
   ends, and gives each result once. It gives up after 9 minutes; call it again.

@@ -10,11 +10,19 @@ import sys
 from pathlib import Path
 
 from .common import Fail
-from .config import codex_models, key_file, secret, spec_of
+from .config import active_keys, codex_models, is_key, key_file, secret, spec_of
 from .prompts import VERDICT_FORMAT, VERDICT_SCHEMA
 
 MAX_ARG = 120_000  # bytes; Linux limits one argument to 128 KiB
 ACP_CLIENT = str(Path(__file__).resolve().parent / "acp.py")
+
+
+def hide_keys():
+    """An agent gets its own key as a variable; the folder also holds everyone else's."""
+    # The folder, not the file: saving a key replaces the file, and the new one would show up.
+    folder = key_file().parent
+    folder.mkdir(parents=True, exist_ok=True)
+    return ["bwrap", "--die-with-parent", "--dev-bind", "/", "/", "--tmpfs", str(folder.resolve())]
 
 
 def guard(t):
@@ -22,17 +30,23 @@ def guard(t):
     home = str(Path.home().resolve())
     if not t["guarded"] or any(home == p or home.startswith(p.rstrip("/") + "/") for p in t["protect"]):
         return []
-    argv = ["bwrap", "--die-with-parent", "--dev-bind", "/", "/"]
+    argv = hide_keys()
     for p in t["protect"]:
         argv += ["--ro-bind", p, p]
-    # An agent gets its own key as a variable; the file also holds everyone else's.
-    if key_file().exists():
-        argv += ["--ro-bind", "/dev/null", str(key_file().resolve())]
     return argv + ["--bind" if t["kind"] == "work" else "--ro-bind", t["cwd"], t["cwd"], "--chdir", t["cwd"]]
 
 
+def shield(t):
+    """The guard, or at least hidden keys. Codex and Claude Code limit writes themselves, but not reads."""
+    return guard(t) or ([*hide_keys(), "--chdir", t["cwd"]] if t.get("hide_keys") else [])
+
+
 def can_guard(spec):
-    return spec["type"] in ("acp", "exec") and spec.get("guard") is not False and bwrap_works()
+    return spec["type"] in ("acp", "exec") and can_hide_keys(spec)
+
+
+def can_hide_keys(spec):
+    return spec.get("guard") is not False and bwrap_works()
 
 
 @functools.lru_cache(None)
@@ -60,11 +74,12 @@ def child_env(t=None, state=None):
         # Claude Code aimed at another vendor must not see the user's Anthropic login or settings.
         drop += ("ANTHROPIC_", "CLAUDE_")
     env = {k: v for k, v in os.environ.items() if not k.startswith(drop)}
+    if t:  # no agent sees a key meant for another; the user's own checks see everything
+        env = {k: v for k, v in env.items() if not is_key(k) or k in spec.get("login_env", [])}
     for k, v in spec.get("env", {}).items():
         env[k] = secret(v[1:]) if v.startswith("$") else v
-    for k in spec.get("keys", []):
-        if secret(k):
-            env[k] = secret(k)
+    for k in active_keys(spec):
+        env[k] = secret(k)
     if spec.get("private_home"):
         env["CLAUDE_CONFIG_DIR"] = str(Path(state) / f"home-{t['agent']}")
     env["DOLJABI_WORKER"] = "1"
@@ -79,7 +94,7 @@ def command(t, d):
     if t["kind"] == "review" and t["type"] in ("acp", "exec"):
         prompt += VERDICT_FORMAT + json.dumps(VERDICT_SCHEMA)
     if t["type"] == "acp":
-        wrap = guard(t)
+        wrap = shield(t)
         return [sys.executable, ACP_CLIENT], json.dumps(
             {
                 "command": [*wrap, t["bin"], *spec["command"][1:]],
@@ -89,7 +104,7 @@ def command(t, d):
                 "model": model,
                 "write": write,
                 "shell": write and bool(spec.get("shell")),
-                "plan": not write and not wrap,
+                "plan": not write and not guard(t),
                 "auth": spec.get("auth", []),
             }
         )
@@ -104,9 +119,10 @@ def command(t, d):
             full = d / f"full-prompt-{n}.txt"
             full.write_text(prompt)
             prompt = f"Read {full} in full and follow the instructions in it."
-        return guard(t) + [prompt if x == "{prompt}" else x for x in argv], "" if inline else prompt
+        return shield(t) + [prompt if x == "{prompt}" else x for x in argv], "" if inline else prompt
     if t["type"] == "codex":
         argv = [
+            *shield(t),
             t["bin"],
             "exec",
             "--json",
@@ -125,6 +141,7 @@ def command(t, d):
         return argv + (["resume", resume, "-"] if resume else ["-"]), prompt
     # Claude gets no shell: acceptEdits confines edits to the worktree, and checks run in --verify.
     argv = [
+        *shield(t),
         t["bin"],
         "-p",
         "--output-format",

@@ -491,6 +491,53 @@ class Case(unittest.TestCase):
         _, s = self.work("x", "--read-only", agent="mine")
         self.assertIn("end", s["report"])
         self.assertNotIn("zk-secret", s["report"])
+        for agent in ("codex", "claude"):
+            _, s = self.work(f"READ {path}", "--read-only", agent=agent)
+            self.assertEqual(s["report"], "report unreadable")
+        # A key saved while an agent runs replaces the file, which must not bring it into view.
+        script = f"sleep 1.5; cat {path} 2>&1; echo end"
+        self.config(slow={"type": "exec", "command": ["sh", "-c", script]})
+        tid = self.cli("start", "-", "--agent", "slow", "--title", "T", "--read-only", text="x")["started"]["id"]
+        time.sleep(0.7)
+        self.cli("key", "set", "DEEPSEEK_API_KEY", text="ds-secret")
+        report = self.cli("wait", tid)["finished"][0]["report"]
+        self.assertIn("end", report)
+        self.assertNotIn("secret", report)
+
+    def test_user_picks_which_exported_key_an_agent_gets(self):
+        self.env = {k: v for k, v in self.env.items() if not k.endswith(("_API_KEY", "_AUTH_TOKEN"))}
+        self.env.update(ANTHROPIC_API_KEY="ak-exported", OTHER_API_KEY="other-exported")
+        doctor = self.cli("doctor")
+        self.assertIn("ANTHROPIC_API_KEY", doctor["needs_choice"]["claude"])
+        self.assertIn("OTHER_API_KEY", doctor["needs_choice"]["opencode"])  # it can use any vendor
+        self.assertIn("codex", doctor["ready"])
+        start = ("start", "-", "--agent", "claude", "--title", "T")
+        self.assertIn("ask the user once", self.cli(*start, text="x", ok=False)["error"])
+        keys = lambda: {k: v for k, v in self.calls()[-1]["env"].items() if k.endswith("_API_KEY")}  # noqa: E731
+        self.work("x")  # codex gets no key that is meant for others
+        self.assertEqual(keys(), {})
+        self.cli("key", "use", "claude", "login")
+        self.work("x", agent="claude")
+        self.assertEqual(keys(), {})
+        self.cli("key", "use", "claude", "ANTHROPIC_API_KEY")
+        self.work("x", agent="claude")
+        self.assertEqual(keys(), {"ANTHROPIC_API_KEY": "ak-exported"})
+        self.assertEqual(self.cli("key", "list")["choices"], {"claude": ["ANTHROPIC_API_KEY"]})
+        self.assertIn("reads", self.cli("key", "use", "claude", "OTHER_API_KEY", ok=False)["error"])
+        self.assertIn("always uses", self.cli("key", "use", "glm", "login", ok=False)["error"])
+        # Entering a key replaces an earlier choice of the login.
+        self.cli("key", "use", "claude", "login")
+        self.cli("key", "set", "claude", text="ak-entered")
+        self.work("x", agent="claude")
+        self.assertEqual(keys(), {"ANTHROPIC_API_KEY": "ak-entered"})
+
+    def test_each_step_has_its_own_time_limit(self):
+        self.config(slow={"type": "exec", "command": ["sh", "-c", "sleep 1.3; date +%N > b; echo ok"]})
+        check = "sleep 1.3; test -e ../again || { touch ../again; exit 1; }"
+        _, s = self.work("x", "--verify", check, "--fixes", "1", "--timeout", "2", agent="slow")
+        self.assertEqual((s["status"], s["attempt"]), ("done", 2))
+        _, s = self.work("x", "--verify", "sleep 9", "--timeout", "2", agent="slow")
+        self.assertIn("check ran longer", s["error"])
 
     def test_wait_wakes_promptly_and_cap_is_configurable(self):
         self.config(max_workers=4)
@@ -578,7 +625,9 @@ class Case(unittest.TestCase):
         )
         tid, s = self.work("hello", agent="mine")
         self.assertEqual((s["status"], s["report"]), ("done", "did it"), s)
-        self.assertEqual(self.cli("review", tid)["started"]["agent"], "kimi")
+        r = self.cli("review", tid)["started"]
+        self.assertEqual(r["agent"], "kimi")
+        self.cli("wait", r["id"])
         self.assertIn(
             "unknown agent", self.cli("start", "-", "--agent", "zzz", "--title", "T", text="x", ok=False)["error"]
         )
