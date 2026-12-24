@@ -110,11 +110,11 @@ Failed tests, review findings and merge conflicts go straight back to the worker
 
 ### Watch it live
 
-Tell your agent:
+A window opens with the first task and shows what every worker is doing: how far it is from work to merge, and what it is doing right now. In tmux it opens as a pane next to you. One window shows all tasks of a repository, and it closes ten minutes after the last one has ended. You can close it earlier with `Ctrl+C`; the work goes on.
 
-> Show me the live view.
+If you do not want it, tell your agent:
 
-A window opens and shows what every worker is doing. In tmux it opens as a pane next to you. Press `Ctrl+C` to close it; the work goes on.
+> Don't open the live view.
 
 <details>
 <summary><b>Command reference</b></summary>
@@ -133,11 +133,11 @@ Your agent runs these for you. They print JSON, and `--help` after a command lis
 | `wait` | Sleep until all running tasks have ended, then return their results. |
 | `status`, `show ID`, `diff ID` | Look at tasks. |
 | `stop ID`, `clean ID` | Cancel or discard tasks. |
-| `watch` | Live view in this terminal; `--open` shows it in a new window. |
+| `watch` | Live view in this terminal; `--open` shows it in a new window. `--off` stops it from opening by itself, `--on` allows it again. |
 | `doctor`, `probe AGENT` | Show which agents are ready, or which models an agent offers. |
 | `key web\|set\|use\|list\|unset` | Manage API keys. |
 
-Common options of `start`: `--agent`, `--reviewer`, `--model`, `--no-merge` (stop before the merge), `--fixes N` (how often the worker is sent back, default 3) and `--timeout SECONDS` (when a step without any activity counts as stuck, default 1800).
+Common options of `start`: `--agent`, `--reviewer`, `--model`, `--no-merge` (stop before the merge), `--no-watch` (open no live view this time), `--fixes N` (how often the worker is sent back, default 3) and `--timeout SECONDS` (when a step without any activity counts as stuck, default 1800).
 
 </details>
 
@@ -226,6 +226,7 @@ Everything works without configuration. To change the defaults, create `~/.confi
 | `reviewers` | Who may review when you name nobody. Never an agent of the author's vendor. `[]` turns reviews off | `codex`, `claude` |
 | `max_workers` | Tasks that run at once in one repository; the others wait in line | `3` |
 | `<agent>.model` | Model to use | The CLI's own default |
+| `watch` | Whether the live view opens by itself with a task | `true` |
 | `<agent>.bin` | Path to the CLI | Found on `PATH` |
 | `<agent>.env` | Extra variables; `"$NAME"` copies one from your environment | None |
 

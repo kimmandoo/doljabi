@@ -43,6 +43,7 @@ def parser():
         if waits:
             s.add_argument("--wait", action="store_true", help="return the result, not just the id")
             s.add_argument("--model")
+            s.add_argument("--no-watch", action="store_true", help="do not open the live view for the user")
         return s
 
     fixes = "times the worker is sent back by itself after a failed check, a review with findings or a merge conflict"
@@ -88,6 +89,9 @@ def parser():
     s = add("watch", cmd_watch, "live view for a person at a terminal; runs until Ctrl-C")
     s.add_argument("--open", action="store_true", help="show it to the user in a new window, and return at once")
     s.add_argument("--until-idle", action="store_true", help="close some minutes after the last task has ended")
+    either = s.add_mutually_exclusive_group()
+    either.add_argument("--off", action="store_true", help="from now on, do not open it by itself with a task")
+    either.add_argument("--on", action="store_true", help="open it by itself with a task again (default)")
     s.add_argument("--ascii", action="store_true", help="plain symbols, if your font lacks the usual ones")
     s = add("status", c.cmd_status, "list tasks")
     s.add_argument("--all", action="store_true", help="include finished ones")

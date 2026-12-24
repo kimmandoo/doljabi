@@ -54,6 +54,7 @@ from .keycheck import save_key, target
 from .prompts import findings_text, go_on, told
 from .store import alive, new_task, read_task, save
 from .supervisor import launch
+from .watch import show
 
 # What the lead reads stays in its context for the rest of its session, so commands print little. Characters, since
 # hosts count those when they cut off long output, which would make the lead read it twice.
@@ -395,7 +396,9 @@ def cmd_start(st, a):
 
 
 def follow(st, a, t, out=None):
-    """With --wait, one call both starts the agent and brings back its result."""
+    """With --wait, one call both starts the agent and brings back its result. Meanwhile the user can watch."""
+    if not a.no_watch:
+        show(st)
     if a.wait:
         return {**wait_for(st, [t["id"]]), **(out or {})}
     return {"started": t["id"], "agent": t["agent"], **(out or {})}

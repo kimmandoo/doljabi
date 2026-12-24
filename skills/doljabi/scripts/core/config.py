@@ -33,11 +33,21 @@ def config():
     return data
 
 
+def set_option(key, value):
+    """Change one entry of the user's config; None goes back to the default."""
+    with key_lock():
+        data = {k: v for k, v in config().items() if k != key}
+        if value is not None:
+            data[key] = value
+        # The file itself may be a link into the user's dotfiles.
+        replace_file(config_file().resolve(), json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+
+
 def registry():
     """Built-in agents overlaid with the user's config."""
     out = {k: dict(v) for k, v in AGENTS.items()}
     for name, over in config().items():
-        if name in ("workers", "reviewers", "max_workers"):
+        if name in ("workers", "reviewers", "max_workers", "watch"):
             continue
         if not isinstance(over, dict):
             raise Fail(f"config entry {name} must be an object")

@@ -1,6 +1,7 @@
 """Live view of the workers, for a person at a terminal. It only reads what the supervisors record."""
 
 import contextlib
+import fcntl
 import json
 import os
 import re
@@ -15,6 +16,7 @@ from collections import deque
 from pathlib import Path
 
 from .common import Fail
+from .config import config, set_option
 
 ENTRY = str(Path(__file__).resolve().parent.parent / "doljabi.py")
 # How each terminal is told to run a command in a new window.
@@ -31,6 +33,7 @@ TERMINALS = (
 BACKLOG = 12  # events shown for a task that was already running
 QUIET = 15  # seconds without output before we say so
 IDLE = 600  # seconds after the last task until a window that we opened closes
+OPENING = 30  # seconds a new window may take until its view runs
 WIDEST, TALLEST = 110, 14  # columns of the view, rows of a card
 ESCAPES = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-_])")
 # Only the 16 theme colors, so the view follows the user's light or dark theme.
@@ -522,6 +525,29 @@ class View:
                 sys.stdout.flush()
 
 
+def open_views(st):
+    """The file that every open view of this repository keeps locked."""
+    return st.root / "watch.lock"
+
+
+def show(st):
+    """Let the user see the work, unless they do not want that or see it already. Never gets in the way of a task."""
+    if config().get("watch") is False:
+        return
+    asked = st.root / "watch.opened"
+    with contextlib.suppress(Fail, OSError):
+        with st.lock(), open(open_views(st), "a") as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return
+            # Tasks are often started in a row, faster than a window opens.
+            if asked.exists() and time.time() - asked.stat().st_mtime < OPENING:
+                return
+            asked.touch()
+        open_window(str(st.repo), False)
+
+
 def windows(repo, command):
     """Ways to open the command where the user can see it, the least surprising first."""
     if os.environ.get("TMUX") and shutil.which("tmux"):
@@ -561,6 +587,11 @@ def open_window(repo, ascii_only):
 
 
 def cmd_watch(st, a):
+    if a.on or a.off:
+        set_option("watch", False if a.off else None)
+        return {"opens_with_a_task": a.on}
     if a.open:
         return open_window(str(st.repo), a.ascii)
-    View(st, a.ascii, a.until_idle).run()
+    with open(open_views(st), "a") as f:
+        fcntl.flock(f, fcntl.LOCK_SH)
+        View(st, a.ascii, a.until_idle).run()

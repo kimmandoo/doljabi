@@ -66,15 +66,15 @@ says so. The exit code is then 2. If you must see code, use `doljabi diff ID PAT
 | let the user look before the merge | `start … --no-merge --wait`, later `merge ID` |
 | choose a model | `--model NAME`; `probe AGENT` lists them |
 | save an API key | `key web AGENT --wait`; say that a form opens in the browser |
-| show the user the work live | `watch --open` |
+| show the user the work live again | `watch --open` |
 | see which agents can be used | `doctor` |
 
 Never ask for a key in the chat. If one is pasted anyway, pipe it to
 `key set AGENT`, do not repeat it, and say that it stays in the history.
 
-With the first task, tell the user once that they can ask to see the work live.
-If they do, run `doljabi watch --open`, which opens a window for them. Never run
-`watch` without `--open`: it does not return.
+A window that shows the work live opens by itself. If the user does not want it, add
+`--no-watch`, or run `watch --off` for good (`--on` undoes that). Never run plain
+`watch`: it does not return.
 
 ## Limits you must keep
 

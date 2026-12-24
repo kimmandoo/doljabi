@@ -1014,6 +1014,7 @@ class Case(unittest.TestCase):
             w = subprocess.Popen([sys.executable, str(CLI), "watch"], cwd=self.repo, env=self.env, stdout=f)
         self.addCleanup(w.wait)
         self.addCleanup(w.kill)
+        self.until(lambda: next(Path(self.tmp.name).glob("state/doljabi/*/watch.lock"), None))
         time.sleep(1)
         self.run_task("WRITE b one")
         self.until(lambda: "merged into main" in out.read_text())
@@ -1042,6 +1043,42 @@ class Case(unittest.TestCase):
             self.assertEqual(self.cli("watch", "--open", PATH=path, **env), {"ok": True, "opened": True})
             line = opened()[-1]
             self.assertTrue(line.startswith(start) and "doljabi.py watch --until-idle" in line, line)
+
+    def test_view_opens_by_itself_with_a_task(self):
+        path, opened = self.opener()
+        env = {"PATH": path, "TMUX": "x"}
+        self.work("WRITE b one", "--no-watch", **env)
+        self.assertEqual(opened(), [])
+        self.work("WRITE b one", **env)
+        self.work("WRITE b one", **env)  # that window may still be on its way
+        self.assertEqual(len(opened()), 1)
+        stamp = next(Path(self.tmp.name).glob("state/doljabi/*/watch.opened"))
+        os.utime(stamp, (1, 1))
+        w, until, _ = self.terminal()
+        until("Waiting for a worker")
+        self.cli("send", "t1", "WRITE b two", "--wait", **env)  # the user sees it already
+        self.assertEqual(len(opened()), 1)
+        w.kill()
+        w.wait()
+        self.cli("send", "t1", "WRITE b three", "--wait", **env)
+        self.assertEqual(len(opened()), 2)
+        # The user's no is remembered, and leaves the rest of the configuration alone.
+        self.config(max_workers=2)
+        self.assertEqual(self.cli("watch", "--off"), {"ok": True, "opens_with_a_task": False})
+        os.utime(stamp, (1, 1))
+        self.work("WRITE b one", **env)
+        self.assertEqual((len(opened()), self.cli("doctor")["max_workers"]), (2, 2))
+        self.cli("watch", "--on")
+        self.work("WRITE b one", **env)
+        self.assertEqual(len(opened()), 3)
+
+    def test_no_window_is_no_problem(self):
+        (Path(self.tmp.name) / "bin").mkdir()
+        tmux = Path(self.tmp.name) / "bin/tmux"
+        tmux.write_text("#!/bin/sh\nexit 1\n")
+        tmux.chmod(0o755)
+        s = self.work("WRITE b one", TMUX="x", PATH=f"{tmux.parent}:{self.env['PATH']}")
+        self.assertEqual(s["status"], "done")
 
     def view(self, *args):
         sys.path.insert(0, str(CLI.parent))
