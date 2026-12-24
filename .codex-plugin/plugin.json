@@ -1,6 +1,6 @@
 {
   "name": "doljabi",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Delegate work to other vendors' coding agents (Codex, Claude Code, Kimi, GLM, DeepSeek, Qwen, Grok and more) in isolated git worktrees, with checks and cross-vendor review before merge.",
   "author": {
     "name": "kimmandoo",
