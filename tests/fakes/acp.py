@@ -5,6 +5,7 @@ import json
 import os
 import re
 import sys
+import time
 
 
 def out(m):
@@ -92,6 +93,9 @@ for line in sys.stdin:
                     say("escaped ")
                 except OSError:
                     say("blocked ")
+            for _ in range(7 if "THINK" in t else 0):
+                time.sleep(0.5)
+                say("hm ")
             if "SHELL" in t:
                 say("shell=%s " % ask("execute"))
             if "OUTSIDE" in t:

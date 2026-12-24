@@ -51,7 +51,7 @@ def main():
         help="agent, such as glm, or variable, such as ZAI_API_KEY",
     )
     s.add_argument("choice", nargs="*", help="for use: login, or the variables this agent should get")
-    s.add_argument("--timeout", type=seconds, default=c.WAIT, help="for wait")
+    s.add_argument("--timeout", type=seconds, default=660, help="for wait")
     add("doctor", c.cmd_doctor, "show which agents can be used")
     s = add("probe", c.cmd_probe, "open a session with an agent and list its models")
     s.add_argument("agent")
@@ -66,7 +66,10 @@ def main():
     s.add_argument("--wait", action="store_true", help="return the result, not just the id")
     s.add_argument("--model")
     s.add_argument(
-        "--timeout", type=seconds, default=1800, help="seconds for each step: the agent, its check, each retry"
+        "--timeout",
+        type=seconds,
+        default=1800,
+        help="seconds without any output before it counts as stuck; working time is not limited",
     )
     s = add("send", c.cmd_send, "continue a worker's session with a follow-up", True)
     s.add_argument("message", nargs="?", help="file, or - for stdin; the output of a failed check is added by itself")
@@ -83,7 +86,7 @@ def main():
     s = add("wait", c.cmd_wait, "block until any given task ends (default: all running)")
     s.add_argument("ids", nargs="*")
     s.add_argument("--all", action="store_true", help="wait for every task")
-    s.add_argument("--timeout", type=seconds, default=c.WAIT)
+    s.add_argument("--timeout", type=seconds, help="return after this many seconds even if nothing ended")
     s = add("watch", cmd_watch, "live view for a person at a terminal; runs until Ctrl-C")
     s.add_argument("--ascii", action="store_true", help="plain symbols, if your font lacks the usual ones")
     s = add("status", c.cmd_status, "list tasks")

@@ -64,11 +64,16 @@ $D start /tmp/question.md --agent claude --title "Auth options" --read-only --wa
   permissions and no sandbox. Always give one if the project has a check. A new
   worktree lacks ignored files such as `node_modules`, so include setup.
 - `--fixes N` returns a failed check to the worker up to N times without you.
-  Every step has its own time limit (`--timeout`, 30 minutes).
 - `--wait` returns the result in the same call. For parallel workers leave it
   out, then call `$D wait` until nothing is `running`: it returns as soon as one
-  ends, and gives each result once. It gives up after 9 minutes; call it again.
-  Never poll `status`.
+  ends, and gives each result once.
+- Waiting must cost you nothing. Work can take hours, so run commands with
+  `--wait`, and `$D wait`, in the background if your host tells you when a
+  command ends; then end your turn. Otherwise give them the longest time limit
+  your host allows. If one is cut off, the worker goes on: call `$D wait` again.
+  Never poll `status`, and do not comment on progress in between.
+- A worker may take as long as it needs. It is stopped only after 30 minutes
+  without any output; raise `--timeout SECONDS` for a check that stays silent longer.
 - `claude`, `glm` and `deepseek` have no shell, so `--verify` is their only test.
 - `$D probe AGENT [TEXT]` lists model names for `--model`.
 - Pass on any `warnings`.

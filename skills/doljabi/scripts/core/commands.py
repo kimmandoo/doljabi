@@ -48,7 +48,6 @@ MAX_REPORT = 6_000  # bytes; some hosts cut off longer output and make the lead 
 MAX_STAT = 2_000
 MAX_DIFF = 30_000
 MAX_MODELS = 40
-WAIT = 540  # seconds; many hosts end a command after 10 minutes
 
 
 def brief(t):
@@ -436,7 +435,7 @@ def follow(st, a, out):
     """With --wait, one call both starts the agent and brings back its result."""
     if not a.wait:
         return out
-    ended = wait_for(st, [out["started"]["id"]], WAIT)
+    ended = wait_for(st, [out["started"]["id"]])
     out.update(ended)
     if ended["finished"]:
         del out["started"]
@@ -454,8 +453,9 @@ def cmd_wait(st, a):
     return wait_for(st, ids, a.timeout, a.all)
 
 
-def wait_for(st, ids, timeout, all_of_them=False):
-    end, ended, watched = time.time() + timeout, threading.Semaphore(0), set()
+def wait_for(st, ids, timeout=None, all_of_them=False):
+    # No limit unless asked: every early return costs the lead a turn, and a dead supervisor ends the wait anyway.
+    end, ended, watched = time.time() + (timeout or threading.TIMEOUT_MAX / 2), threading.Semaphore(0), set()
 
     def watch(d):
         # The supervisor holds this lock while it lives, so the kernel wakes us the moment it ends.

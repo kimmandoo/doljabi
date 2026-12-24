@@ -531,13 +531,22 @@ class Case(unittest.TestCase):
         self.work("x", agent="claude")
         self.assertEqual(keys(), {"ANTHROPIC_API_KEY": "ak-entered"})
 
+    def test_working_time_is_not_limited(self):
+        script = "for i in 1 2 3 4 5 6 7; do echo step $i; sleep 0.5; done; echo x > b"
+        self.config(busy={"type": "exec", "command": ["sh", "-c", script]})
+        check = "for i in 1 2 3 4 5 6; do echo $i; sleep 0.5; done"
+        _, s = self.work("x", "--verify", check, "--timeout", "2", agent="busy")
+        self.assertEqual((s["status"], s["verify"]["exit"]), ("done", 0))
+        _, s = self.work("THINK", "--timeout", "2", agent="kimi")  # text in progress is no event, but it is activity
+        self.assertEqual(s["status"], "done", s)
+
     def test_each_step_has_its_own_time_limit(self):
         self.config(slow={"type": "exec", "command": ["sh", "-c", "sleep 1.3; date +%N > b; echo ok"]})
         check = "sleep 1.3; test -e ../again || { touch ../again; exit 1; }"
         _, s = self.work("x", "--verify", check, "--fixes", "1", "--timeout", "2", agent="slow")
         self.assertEqual((s["status"], s["attempt"]), ("done", 2))
         _, s = self.work("x", "--verify", "sleep 9", "--timeout", "2", agent="slow")
-        self.assertIn("check ran longer", s["error"])
+        self.assertIn("check printed nothing", s["error"])
 
     def test_wait_wakes_promptly_and_cap_is_configurable(self):
         self.config(max_workers=4)

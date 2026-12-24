@@ -173,6 +173,8 @@ We have not reviewed the terms of the other services.
 
 ## Performance
 
+There is no limit on how long a worker may take. It is stopped only after 30 minutes without any output (`--timeout` changes that). The lead waits in one call, without checking in between.
+
 Everything the lead reads is paid for again on every later turn, so doljabi keeps that small: one call starts a worker and returns its result, failed checks go back to the worker without the lead, long reports and diffs are cut and saved to a file, and no result is sent twice.
 
 Measured on WSL2 with Python 3.12: about 60 ms to start a worker, about 105 ms from start to result for a task that ends instantly, and no polling while waiting. Real tasks took 10 to 70 seconds, so the model sets the pace.

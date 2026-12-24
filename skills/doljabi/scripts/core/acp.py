@@ -4,10 +4,12 @@ Reads one JSON job on stdin. The agent's permission requests are answered from a
 fixed policy, since nobody is there to ask.
 """
 
+import contextlib
 import json
 import os
 import subprocess
 import sys
+import time
 
 READ = {"read", "search", "think", "fetch"}
 WRITE = {"edit", "delete", "move"}
@@ -31,7 +33,7 @@ class Client:
     def __init__(self, job):
         self.job, self.cwd = job, os.path.realpath(job["cwd"])
         self.next_id, self.tools, self.live = 0, {}, False
-        self.text, self.last = [], []
+        self.text, self.last, self.beaten = [], [], 0
         self.p = subprocess.Popen(
             job["command"],
             cwd=self.cwd,
@@ -49,11 +51,19 @@ class Client:
         except BrokenPipeError:
             raise AgentError("agent closed the connection")
 
+    def beat(self):
+        """Thinking and writing print no event; touching our output shows the supervisor that work goes on."""
+        if time.time() - self.beaten > 1:
+            self.beaten = time.time()
+            with contextlib.suppress(OSError):  # not a file when probing
+                os.utime(sys.stdout.fileno())
+
     def call(self, method, **params):
         self.next_id += 1
         mine = self.next_id
         self.write({"id": mine, "method": method, "params": params})
         for line in self.p.stdout:
+            self.beat()
             try:
                 m = json.loads(line)
             except ValueError:

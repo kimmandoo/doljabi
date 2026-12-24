@@ -32,14 +32,22 @@ def supervise(d):
 
         PRCTL = ctypes.CDLL(None).prctl
     d = Path(d)
-    halt = {"reason": None, "pid": None}
+    halt = {"reason": None, "pid": None, "files": ()}
 
     def kill(sig):
         if halt["pid"]:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(halt["pid"], sig)
 
+    def quiet_left():
+        """Seconds until the running step counts as stuck: any output starts the time again."""
+        last = max(os.fstat(f.fileno()).st_mtime for f in halt["files"])
+        return last + t["timeout"] - time.time()
+
     def on_signal(sig, _):
+        if sig == signal.SIGALRM and halt["reason"] is None and halt["files"] and quiet_left() > 0:
+            signal.setitimer(signal.ITIMER_REAL, max(quiet_left(), 0.05))  # still working, however long it takes
+            return
         # First signal: ask the group to exit and allow 5 seconds. Alarm after that: force it.
         if halt["reason"] is None:
             halt["reason"] = "stopped" if sig == signal.SIGTERM else "timeout"
@@ -73,10 +81,11 @@ def supervise(d):
         if halt["reason"]:  # signalled while starting
             kill(signal.SIGTERM)
         else:
-            # For each step, so a slow start leaves a retry its full time.
+            halt["files"] = [f for f in (out, err) if hasattr(f, "fileno")]
             signal.setitimer(signal.ITIMER_REAL, t["timeout"])
         p.wait()
         signal.setitimer(signal.ITIMER_REAL, 0)
+        halt["files"] = ()
         # Sweep the group even on success, so no stray child keeps editing the worktree.
         kill(signal.SIGKILL)
         halt["pid"] = None
@@ -102,7 +111,7 @@ def supervise(d):
         if rc in ("stopped", "timeout"):
             t["status"] = rc
             if rc == "timeout":
-                t["error"] = f"the agent was still working after {t['timeout']} seconds; send continues its session"
+                t["error"] = f"the agent showed no activity for {t['timeout']} seconds; send continues its session"
         elif tampered:
             t["status"], t["error"] = "failed", "a read-only agent changed the worktree; its changes were discarded"
         elif rc or error:
@@ -132,7 +141,7 @@ def supervise(d):
                         t["status"] = vrc
                         if vrc == "timeout":
                             t["error"] = (
-                                f"the check ran longer than {t['timeout']} seconds; the work itself is committed"
+                                f"the check printed nothing for {t['timeout']} seconds; the work itself is committed"
                             )
                     elif vrc:
                         t["status"] = "verify_failed"
