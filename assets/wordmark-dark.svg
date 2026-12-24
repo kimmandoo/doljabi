@@ -1,7 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 281 72" width="562" height="144" role="img" aria-label="doljabi">
-  <g transform="translate(-4 5)">
-  <path d="M47 14H23a8 8 0 0 0-8 8v20a8 8 0 0 0 8 8h24" fill="none" stroke="#F7F3EA" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="40" cy="32" r="8.5" fill="#F0533F"/>
+  <g transform="translate(-6 -1) scale(.76)">
+    <path d="M20 92C20 76 31 68 48 68S76 76 76 92Z" fill="#3FA57A"/>
+    <circle cx="23" cy="20" r="11" fill="#F0533F"/>
+    <circle cx="73" cy="20" r="11" fill="#F0533F"/>
+    <circle cx="23" cy="20" r="5.2" fill="#F9BE45"/>
+    <circle cx="73" cy="20" r="5.2" fill="#F9BE45"/>
+    <path d="M48 8C70 8 84 22 84 43S69 76 48 76S12 64 12 43S26 8 48 8Z" fill="#F0533F"/>
+    <path d="M48 13V21M38.5 14.5L40 20M57.5 14.5L56 20" fill="none" stroke="#1B2440" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M48 27C64 27 74 36 74 49S63 70 48 70S22 62 22 49S32 27 48 27Z" fill="#FFEBD9"/>
+    <circle cx="36.5" cy="48" r="3.5" fill="#1B2440"/>
+    <circle cx="59.5" cy="48" r="3.5" fill="#1B2440"/>
+    <circle cx="30" cy="56.5" r="4.6" fill="#FF9C94"/>
+    <circle cx="66" cy="56.5" r="4.6" fill="#FF9C94"/>
+    <path d="M43.5 54.5C44.5 58.5 51.5 58.5 52.5 54.5" fill="none" stroke="#1B2440" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="48" cy="81" r="10.5" fill="#F9BE45"/>
+    <rect x="44.7" y="77.7" width="6.6" height="6.6" rx="1.2" fill="#1B2440"/>
+    <circle cx="36" cy="82" r="5.4" fill="#FFEBD9"/>
+    <circle cx="60" cy="82" r="5.4" fill="#FFEBD9"/>
   </g>
   <g transform="translate(80 0)">
   <path d="M0 37a13 13 0 1 0 26 0a13 13 0 1 0 -26 0M26 14V50M40 37a13 13 0 1 0 26 0a13 13 0 1 0 -26 0M80 14V50M99 24V55a8 8 0 0 1-8 8M113 37a13 13 0 1 0 26 0a13 13 0 1 0 -26 0M139 24V50M153 14V50M153 37a13 13 0 1 0 26 0a13 13 0 1 0 -26 0M193 24V50" fill="none" stroke="#F7F3EA" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
