@@ -93,6 +93,12 @@ Tell your agent what you want, in your own words.
 
 You hear back when the work is merged, or when there is a decision only you can make.
 
+### Models
+
+You decide which model each agent uses. Before the first task of a conversation you are asked once whether to go on with the models you used last. To change one at any time, just say so:
+
+> Use another model for Codex. Which ones are there?
+
 ### How it works
 
 ```mermaid
@@ -134,6 +140,7 @@ Your agent runs these for you. They print JSON, and `--help` after a command lis
 | `status`, `show ID`, `diff ID` | Look at tasks. |
 | `stop ID`, `clean ID` | Cancel or discard tasks. |
 | `watch` | Live view in this terminal; `--open` shows it in a new window. `--off` stops it from opening by itself, `--on` allows it again. |
+| `model`, `model use AGENT NAME` | Show which models the next task uses, or change one. |
 | `doctor`, `probe AGENT` | Show which agents are ready, or which models an agent offers. |
 | `key web\|set\|use\|list\|unset` | Manage API keys. |
 
@@ -214,7 +221,7 @@ Everything works without configuration. To change the defaults, create `~/.confi
   "workers": ["kimi", "codex"],
   "reviewers": ["codex", "claude"],
   "max_workers": 5,
-  "codex": { "model": "gpt-5.6-luna" },
+  "codex": { "bin": "~/tools/codex" },
   "my-acp-agent": { "type": "acp", "command": ["my-agent", "acp"], "vendor": "me" },
   "my-cli": { "type": "exec", "command": ["my-cli", "--prompt", "{prompt}"], "model_flag": "--model" }
 }
@@ -225,8 +232,8 @@ Everything works without configuration. To change the defaults, create `~/.confi
 | `workers` | Who may do the work when you name nobody, in order of preference. Agents of your own agent's vendor come last | `codex`, `claude` |
 | `reviewers` | Who may review when you name nobody. Never an agent of the author's vendor. `[]` turns reviews off | `codex`, `claude` |
 | `max_workers` | Tasks that run at once in one repository; the others wait in line | `3` |
-| `<agent>.model` | Model to use | The CLI's own default |
 | `watch` | Whether the live view opens by itself with a task | `true` |
+| `<agent>.model` | Always use this model, and never ask about it | The one you used last |
 | `<agent>.bin` | Path to the CLI | Found on `PATH` |
 | `<agent>.env` | Extra variables; `"$NAME"` copies one from your environment | None |
 

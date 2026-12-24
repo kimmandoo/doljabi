@@ -42,7 +42,7 @@ def parser():
         s.set_defaults(fn=fn)
         if waits:
             s.add_argument("--wait", action="store_true", help="return the result, not just the id")
-            s.add_argument("--model")
+            s.add_argument("--model", help="use this one and remember it (default: the last one used)")
             s.add_argument("--no-watch", action="store_true", help="do not open the live view for the user")
         return s
 
@@ -110,6 +110,10 @@ def parser():
     s.add_argument("agent")
     s.add_argument("filter", nargs="?", help="only models whose name contains this")
     s.add_argument("--timeout", type=seconds, default=180)  # the first start of some CLIs downloads them
+    s = add("model", c.cmd_model, "which models the next task uses; the user confirms them once per conversation")
+    s.add_argument(
+        "words", nargs="*", help="[AGENT...], keep [AGENT...], or use AGENT NAME [AGENT NAME...]; NAME may be default"
+    )
     s = add("key", c.cmd_key, "save, list or remove API keys (values are never printed)")
     s.add_argument("action", choices=["web", "wait", "use", "set", "list", "unset"])
     s.add_argument("name", nargs="?", help="agent, such as glm, or variable, such as ZAI_API_KEY")

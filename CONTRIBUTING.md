@@ -11,6 +11,7 @@ skills/doljabi/
   scripts/core/
     agents.py               Built-in agents: start here to add one
     config.py               User config and CLI lookup
+    models.py               Remembers the user's choice of models
     adapters.py             Task to command line, output to result
     acp.py                  Agent Client Protocol client
     supervisor.py           Takes a task from work to merge without the lead

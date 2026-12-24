@@ -93,6 +93,12 @@ npx skills add kimmandoo/doljabi -g
 
 병합이 끝났을 때, 또는 직접 결정해야 할 일이 생겼을 때만 알려 줍니다.
 
+### 모델
+
+에이전트마다 어떤 모델을 쓸지는 직접 정합니다. 대화에서 첫 작업을 시작할 때, 마지막에 쓴 모델을 그대로 쓸지 한 번만 물어봅니다. 언제든 말로 바꿀 수 있습니다.
+
+> Codex 모델을 바꾸고 싶어. 뭐가 있어?
+
 ### 동작 방식
 
 ```mermaid
@@ -134,6 +140,7 @@ flowchart LR
 | `status`, `show ID`, `diff ID` | 작업을 살펴봅니다. |
 | `stop ID`, `clean ID` | 작업을 중단하거나 폐기합니다. |
 | `watch` | 이 터미널에서 실시간으로 봅니다. `--open`을 붙이면 새 창에 띄웁니다. `--off`는 저절로 열리지 않게 하고, `--on`은 되돌립니다. |
+| `model`, `model use AGENT NAME` | 다음 작업에 쓸 모델을 확인하거나 바꿉니다. |
 | `doctor`, `probe AGENT` | 쓸 수 있는 에이전트나 에이전트별 모델을 확인합니다. |
 | `key web\|set\|use\|list\|unset` | API 키를 관리합니다. |
 
@@ -214,7 +221,7 @@ doljabi.py key unset glm           # 키 삭제
   "workers": ["kimi", "codex"],
   "reviewers": ["codex", "claude"],
   "max_workers": 5,
-  "codex": { "model": "gpt-5.6-luna" },
+  "codex": { "bin": "~/tools/codex" },
   "my-acp-agent": { "type": "acp", "command": ["my-agent", "acp"], "vendor": "me" },
   "my-cli": { "type": "exec", "command": ["my-cli", "--prompt", "{prompt}"], "model_flag": "--model" }
 }
@@ -225,8 +232,8 @@ doljabi.py key unset glm           # 키 삭제
 | `workers` | 따로 지정하지 않았을 때 작업을 맡을 후보. 앞에서부터 고르되, 내 에이전트와 같은 회사는 맨 나중에 봅니다 | `codex`, `claude` |
 | `reviewers` | 따로 지정하지 않았을 때 리뷰할 후보. 작성자와 같은 회사는 고르지 않습니다. `[]`로 두면 리뷰를 끕니다 | `codex`, `claude` |
 | `max_workers` | 저장소 하나에서 동시에 진행할 작업 수. 나머지는 차례를 기다립니다 | `3` |
-| `<agent>.model` | 사용할 모델 | CLI의 기본값 |
 | `watch` | 작업을 시작할 때 실시간 화면을 저절로 띄울지 | `true` |
+| `<agent>.model` | 항상 이 모델을 쓰고 묻지 않습니다 | 마지막에 쓴 모델 |
 | `<agent>.bin` | CLI 경로 | `PATH`에서 찾음 |
 | `<agent>.env` | 추가 환경 변수. `"$이름"`은 현재 환경의 값을 가져옵니다 | 없음 |
 

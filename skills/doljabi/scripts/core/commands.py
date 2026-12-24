@@ -33,7 +33,6 @@ from .config import (
     choice_hint,
     choices,
     choose,
-    codex_models,
     find_bin,
     key_file,
     key_names,
@@ -51,6 +50,23 @@ from .config import (
 )
 from .keycheck import report as key_report
 from .keycheck import save_key, target
+from .models import (
+    SHOWN,
+    check,
+    conversation,
+    label,
+    model_for,
+    note_offer,
+    offer,
+    question,
+    record,
+    refused,
+    remember,
+    selectable,
+    unknown_offer,
+    used,
+)
+from .models import choices as model_choices
 from .prompts import findings_text, go_on, told
 from .store import alive, new_task, read_task, save
 from .supervisor import launch
@@ -65,6 +81,7 @@ MAX_TAIL = 1_200
 MAX_ERROR = 900
 MAX_DIFF = 30_000
 MAX_MODELS = 40
+OFFER_TIME = 30  # seconds to wait for an agent's list of models before a first task
 GONE = ("merged", "cleaned")
 
 
@@ -274,33 +291,39 @@ def cmd_key(st, a):
     return key_report(name, save_key(name, value, agent))
 
 
+def ask_offer(st, agent, timeout):
+    """Let an agent list its models, which starts it and opens a session. Remembers the answer."""
+    spec, b = need_agent(agent)
+    job = {"command": [b, *spec["command"][1:]], "cwd": str(st.root), "probe": True, "auth": spec.get("auth", [])}
+    with tempfile.TemporaryFile("w+") as log:
+        p = subprocess.Popen(
+            [sys.executable, ACP_CLIENT],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=log,
+            text=True,
+            env=child_env({"agent": agent}, st.root),
+            start_new_session=True,
+        )
+        try:
+            out, _ = p.communicate(json.dumps(job), timeout=timeout)
+        except subprocess.TimeoutExpired:
+            log.seek(0)
+            raise Fail(f"{agent} did not answer within {timeout} seconds. {log.read()[-300:].strip()}".strip())
+        finally:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(p.pid, signal.SIGKILL)
+    last = json.loads(out.splitlines()[-1]) if out.strip() else {"message": "no answer"}
+    if last.get("type") != "models":
+        raise Fail(f"{agent}: {last.get('message')}")
+    note_offer(agent, last["models"])
+    return last["models"]
+
+
 def cmd_probe(st, a):
-    spec, b = need_agent(a.agent)
-    t = {"agent": a.agent}
+    spec, _ = need_agent(a.agent)
     if spec["type"] == "acp":
-        job = {"command": [b, *spec["command"][1:]], "cwd": str(st.root), "probe": True, "auth": spec.get("auth", [])}
-        with tempfile.TemporaryFile("w+") as log:
-            p = subprocess.Popen(
-                [sys.executable, ACP_CLIENT],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=log,
-                text=True,
-                env=child_env(t, st.root),
-                start_new_session=True,
-            )
-            try:
-                out, _ = p.communicate(json.dumps(job), timeout=a.timeout)
-            except subprocess.TimeoutExpired:
-                log.seek(0)
-                raise Fail(f"{a.agent} did not answer within {a.timeout} seconds. {log.read()[-300:].strip()}".strip())
-            finally:
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(p.pid, signal.SIGKILL)
-        last = json.loads(out.splitlines()[-1]) if out.strip() else {"message": "no answer"}
-        if last.get("type") != "models":
-            raise Fail(f"{a.agent}: {last.get('message')}")
-        found = [m for m in last["models"] if (a.filter or "").lower() in m.lower()]
+        found = [m for m in ask_offer(st, a.agent, a.timeout) if (a.filter or "").lower() in m.lower()]
         more = len(found) - MAX_MODELS
         return {
             "agent": a.agent,
@@ -311,11 +334,7 @@ def cmd_probe(st, a):
         }
     if spec.get("private_home") or spec["type"] == "exec":
         return {"agent": a.agent, "logged_in": "not checked", "default_model": spec.get("model")}
-    return {
-        "agent": a.agent,
-        "logged_in": not signed_out(a.agent),
-        "models": codex_models() if spec["type"] == "codex" else "aliases such as opus, sonnet, haiku",
-    }
+    return {"agent": a.agent, "logged_in": not signed_out(a.agent), "models": offer(a.agent)}
 
 
 def pick_worker():
@@ -325,6 +344,69 @@ def pick_worker():
     if not able:
         raise Fail(f"none of {', '.join(names) or 'the workers in the config'} is ready; see doctor, or name one")
     return able[0]
+
+
+def pick_reviewer(author, vendor):
+    """Who will probably review work of this agent."""
+    return next((x for x in candidates(reviewers(), vendor) if x != author), None)
+
+
+def learn_offers(st, agents):
+    """So that the user has something to choose from. An agent that does not tell runs with its default."""
+    for x in agents:
+        if x not in registry() or not unknown_offer(x) or conversation() in (record(x).get("sessions") or []):
+            continue
+        try:
+            ask_offer(st, x, OFFER_TIME)
+        except (Fail, ValueError):
+            note_offer(x, [])
+
+
+def ask_models(st, *agents):
+    """The user decides on the models, before anything runs with them."""
+    agents = [a for a in agents if a]
+    learn_offers(st, agents)
+    asked = question(agents)
+    if asked:
+        raise Fail(asked)
+
+
+def cmd_model(st, a):
+    """Show, confirm or change the models. Without agents: those that a task would use now."""
+    action, words = (a.words[0], a.words[1:]) if a.words[:1] in (["use"], ["keep"]) else ("show", a.words)
+    if action == "use":
+        picks = [(x, None if m == "default" else m) for x, m in zip(words[::2], words[1::2])]
+        if not picks or len(words) % 2:
+            raise Fail("model use takes an agent and a model, or default; more such pairs may follow")
+        for x, m in picks:  # all or nothing
+            need_agent(x)
+            check(x, m)
+        for x, m in picks:
+            remember(x, m)
+        doubts = [f"{x} does not list {label(x, m)}; it may refuse it" for x, m in picks if refused(x, m)]
+        return {"models": {x: label(x, m) for x, m in picks}, **({"warnings": doubts} if doubts else {})}
+    if not words:
+        worker = pick_worker()
+        words = [x for x in (worker, pick_reviewer(worker, spec_of(worker).get("vendor"))) if x]
+    for x in words:
+        need_agent(x)
+    if action == "keep":
+        for x in filter(selectable, words):
+            remember(x, next(iter(used(x)), None))
+        return {"models": {x: label(x, model_for(x)) for x in words}}
+    learn_offers(st, words)
+    asked = question(words)
+    if asked:
+        return {"next": asked}
+    return {
+        "models": {
+            x: {
+                "now": label(x, model_for(x)),
+                **({"choices": [label(x, m) for m in model_choices(x)][:SHOWN]} if selectable(x) else {}),
+            }
+            for x in words
+        }
+    }
 
 
 def heading(text):
@@ -357,7 +439,12 @@ def cmd_start(st, a):
             f"this project seems to have a check. Add --verify '{own}', or a command that fits better; "
             "--no-check if none applies"
         )
-    fields = agent_fields(st, a.agent or pick_worker(), a.model)
+    worker = a.agent or pick_worker()
+    fields = agent_fields(st, worker, a.model)
+    reviewer = None if a.no_review or a.read_only else a.reviewer or pick_reviewer(worker, fields["vendor"])
+    ask_models(st, None if a.model else worker, reviewer)
+    if a.model:
+        remember(worker, a.model)
     with st.lock():
         base = git("rev-parse", "HEAD", cwd=st.repo)
         d, t = new_task(
@@ -470,6 +557,10 @@ def cmd_send(st, a):
             raise Fail("--verify applies to work tasks, not read-only ones")
         if news:
             other = a.agent and a.agent != t["agent"]
+            if a.model:
+                remember(a.agent or t["agent"], a.model)
+            elif other:
+                ask_models(st, a.agent)
             t["message"] = news
             t.update(agent_fields(st, a.agent or t["agent"], a.model or (None if other else t.get("model"))))
             if other:
@@ -509,6 +600,9 @@ def cmd_review(st, a):
         t["timeout"] = a.timeout or t["timeout"]
         if a.agent:
             agent_fields(st, a.agent)  # so that a mistake shows now
+        ask_models(st, None if a.model else t["reviewer"] or pick_reviewer(t["agent"], t.get("vendor")))
+        if a.model:
+            remember(a.agent, a.model)
         launch(st, st.dir(a.id), t, work=False)
     return follow(st, a, t)
 
@@ -521,6 +615,9 @@ def review_own(st, a):
     if not agent:
         raise Fail("no reviewer is ready; see doctor, or name one with --agent")
     fields = agent_fields(st, agent, a.model)
+    if a.model:
+        remember(agent, a.model)
+    ask_models(st, agent)
     with st.lock():
         d, t = new_task(
             st,

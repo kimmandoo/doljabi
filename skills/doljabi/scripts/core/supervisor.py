@@ -16,9 +16,10 @@ import time
 from pathlib import Path
 
 from . import repo
-from .adapters import agent_fields, child_env, command, diagnose, parse, reviewer_choices, verdict_of
+from .adapters import agent_fields, child_env, command, diagnose, parse, reviewer_choices, verdict_of, wrong_model
 from .common import Fail, git
 from .config import config_file, max_workers, reviewers
+from .models import forget
 from .prompts import briefing, check_failure, conflict_text, findings_text, go_on, review_brief
 from .store import Store, go_on_hint, read_task, save
 
@@ -222,6 +223,8 @@ class Job:
                 error = f"no sign of life for {t['timeout']} seconds"
             tail = (d / f"stderr-{n}.log").read_text(errors="replace").strip()[-600:]
             error = f"exit {rc}: " + " | ".join(x for x in (error and error[:1500], tail) if x)
+            if wrong_model(error):
+                forget(t["agent"], t.get("model"))
         return out["verdict"], error, out["begun"]
 
     def work(self):

@@ -23,6 +23,7 @@ from .config import (
     secret,
     spec_of,
 )
+from .models import model_for
 from .prompts import VERDICT_FORMAT, VERDICT_SCHEMA
 
 MAX_ARG = 120_000  # bytes; Linux limits one argument to 128 KiB
@@ -113,7 +114,7 @@ def agent_fields(st, agent, model=None):
         "type": spec["type"],
         "vendor": spec.get("vendor"),
         "bin": b,
-        "model": model or spec.get("model"),
+        "model": model or model_for(agent),
         "guarded": can_guard(spec),
         "hide_keys": can_hide_keys(spec),
         "protect": [str(st.repo), str(Path(common).resolve()), str(st.root)],
@@ -356,6 +357,14 @@ def verdict_of(v):
     return {"verdict": "NEEDS_FIX" if bad else "PASS", "summary": summary, "findings": found}
 
 
+def wrong_model(error):
+    return re.search(
+        r"model.{0,60}(not (found|supported|available|exist)|unknown|invalid|does not exist)|(unknown|invalid) model|model selection",
+        error,
+        re.I,
+    )
+
+
 def diagnose(t, error):
     """(whether simply trying again can help, what the lead can do) after an agent failed."""
     me, agent = t["id"], t["agent"]
@@ -366,8 +375,6 @@ def diagnose(t, error):
         return False, f"a usage limit is reached: tell the user; send {me} --agent OTHER hands the task over"
     if says(r"unauthori[sz]ed|authenticat|not logged in|please (log|sign) ?in|sign in|api.?key|credentials|\b401\b"):
         return False, f"{how_to_sign_in(agent)}; then send {me}"
-    if says(
-        r"model.{0,60}(not (found|supported|available|exist)|unknown|invalid|does not exist)|(unknown|invalid) model|model selection"
-    ):
-        return False, f"probe {agent} lists its models; then send {me} --model NAME"
+    if wrong_model(error):
+        return False, f"probe {agent} lists its models; let the user pick one, then send {me} --model NAME"
     return "refusal" not in error, f"send {me} lets it continue"

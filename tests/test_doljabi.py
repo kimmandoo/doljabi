@@ -53,6 +53,13 @@ class Case(unittest.TestCase):
         # Without these there is nowhere to open a window, so the tests leave the developer's screen alone.
         for k in ("DOLJABI_WORKER", "TMUX", "WSL_DISTRO_NAME", "DISPLAY", "WAYLAND_DISPLAY"):
             self.env.pop(k, None)
+        # The user has confirmed all models already; the tests about models start without this.
+        days = [time.strftime("%F", time.localtime(time.time() + n * 86400)) for n in (0, 1)]
+        days.append("1")  # the conversation that some tests name
+        agents = ("codex", "claude", "kimi", "opencode", "grok", "minimax", "glm", "deepseek")
+        self.models = root / "cfg/doljabi/models.json"
+        self.models.parent.mkdir(parents=True)
+        self.models.write_text(json.dumps({a: {"used": [None], "sessions": days} for a in agents}))
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.email", "t@example.com")
         self.git("config", "user.name", "t")
@@ -758,6 +765,7 @@ class Case(unittest.TestCase):
         s = self.work("x y", "--model", "nope", agent="kimi")
         self.assertIn("Available: m1, m2", s["error"])
         self.assertIn("--model", s["next"])
+        self.cli("model", "keep", "kimi")
         self.assertIn("refusal", self.work("REFUSE", agent="kimi")["error"])
         self.assertIn("Sign in", self.cli("probe", "kimi", ok=False, NOAUTH="1")["error"])
         self.assertEqual(self.cli("probe", "grok", NOAUTH="1")["models"], ["m1", "m2"])
@@ -960,6 +968,75 @@ class Case(unittest.TestCase):
         self.assertIn("key use mine NAME to let it have FOO_API_KEY", s["next"])
         self.cli("key", "use", "mine", "FOO_API_KEY", FOO_API_KEY="secret")
         self.assertEqual(self.work("x y", agent="mine", FOO_API_KEY="secret")["status"], "done")
+
+    # Models
+
+    def test_user_confirms_the_models_once_per_conversation(self):
+        self.models.unlink()
+        home = Path(self.tmp.name) / "codex-home"
+        home.mkdir()
+        (home / "config.toml").write_text('model = "old"\n[profiles.x]\nmodel = "other"\n')
+        listed = [{"slug": "new", "visibility": "list"}, {"slug": "inner", "visibility": "hide"}]
+        (home / "models_cache.json").write_text(json.dumps({"models": listed}))
+        self.env.update(CODEX_HOME=str(home), CODEX_THREAD_ID="one")
+        start = ("start", "WRITE b one", "--agent", "codex", "--wait")
+        error = self.cli(*start, ok=False)["error"]
+        self.assertIn("which model to use, then run model use codex NAME claude NAME", error)
+        self.assertIn("codex: new (not offered to this login: old); claude: default (as set in its CLI), opus", error)
+        self.assertNotIn("inner", error)
+        self.assertEqual((self.names(), self.cli("status", "--all")["tasks"]), ([], []))
+        self.assertEqual(self.cli("model", "codex", "claude")["next"], error)
+        self.assertIn("pairs", self.cli("model", "use", "codex", ok=False)["error"])
+        self.assertIn("may refuse", self.cli("model", "use", "codex", "old")["warnings"][0])
+        self.assertNotIn("warnings", self.cli("model", "use", "codex", "new", "claude", "default"))
+        self.assertEqual(self.cli("model", "codex")["models"]["codex"], {"now": "new", "choices": ["new"]})
+        self.assertEqual(self.cli(*start)["finished"][0]["status"], "merged")
+        self.assertEqual(
+            [("new" in c["argv"], "-m" in c["argv"]) for c in self.calls()], [(True, True), (False, False)]
+        )
+        # The next conversation starts from what was used last, with a question that takes only a yes.
+        self.env["CODEX_THREAD_ID"] = "two"
+        error = self.cli("start", "WRITE c one", "--agent", "codex", "--wait", ok=False)["error"]
+        self.assertIn("go on as last time, codex with new, claude with default", error)
+        self.assertIn("claude: default (as set in its CLI) (last used), opus", error)
+        self.cli("model", "keep", "codex", "claude")
+        self.assertNotIn("next", self.cli("model", "codex", "claude"))
+        # Naming a model is an answer, too, and is what counts as the last one from now on.
+        self.work("WRITE c one", "--model", "newer")
+        self.assertEqual(self.cli("model", "codex")["models"]["codex"]["now"], "newer")
+        self.work("WRITE d one")
+        self.assertIn("newer", self.calls()[-1]["argv"])
+        self.cli("model", "use", "codex", "default")
+        self.work("WRITE e one")
+        self.assertNotIn("-m", self.calls()[-1]["argv"])
+        # A conversation that is still open is not asked again.
+        self.env["CODEX_THREAD_ID"] = "one"
+        self.work("WRITE f one")
+
+    def test_model_in_the_config_is_never_asked_about(self):
+        self.models.unlink()
+        self.config(codex={"model": "mine"}, claude={"model": "yours"})
+        self.assertEqual(self.run_task("WRITE b one")["status"], "merged")
+        self.assertEqual([m in c["argv"] for m, c in zip(("mine", "yours"), self.calls())], [True, True])
+        self.assertIn("config", self.cli("model", "use", "codex", "x", ok=False)["error"])
+
+    def test_refused_model_is_not_offered_again(self):
+        s = self.work("x y", "--model", "nope", agent="kimi")
+        self.assertIn("let the user pick", s["next"])
+        error = self.cli("start", "x y", "--agent", "kimi", "--no-review", ok=False)["error"]
+        self.assertNotIn("nope", error)
+        self.assertIn("kimi: default (as set in its CLI) (last used), m1, m2", error)
+
+    def test_agent_without_a_choice_is_not_asked_about(self):
+        self.models.unlink()
+        self.config(mine={"type": "exec", "command": ["echo", "hi"]})
+        self.assertEqual(self.work("x y", agent="mine")["status"], "done")
+        self.assertEqual(self.work("x y", agent="glm", ZAI_API_KEY="k")["status"], "done")
+        # One that cannot list its models is asked once, and then runs with its default.
+        self.assertNotIn("next", self.cli("model", "grok", DOLJABI_GROK_BIN="/bin/true"))
+        self.assertEqual(json.loads(self.models.read_text())["grok"]["listed"], [])
+        self.models.write_text("broken")
+        self.assertIn("minimax: default (as set in its CLI), m1, m2", self.cli("model", "minimax")["next"])
 
     # The live view
 

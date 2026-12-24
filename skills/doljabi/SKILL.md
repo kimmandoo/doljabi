@@ -43,6 +43,10 @@ merge. Failed checks, findings and conflicts go back to the worker without you.
   permissions. Use `--no-check` only if no check applies.
 - Split work only into independent parts that touch different files, three at most:
   every task pays for its own reading, check and review.
+- The first `start` of a conversation may return a question about models. Ask exactly
+  that, in the user's language and as a choice dialog if your host has one. Never pick
+  a model yourself. Then run the `model` command it names `&&` the `start` again.
+  Pass a model that the user has already named as `--model`.
 - Leave out `--agent` if the user named nobody. Name an agent only if the user
   did, since their code goes to its vendor. The same holds for `--reviewer`.
 - Do not check first whether an agent is ready. `start` says at once what is
@@ -66,7 +70,7 @@ says so. The exit code is then 2. If you must see code, use `doljabi diff ID PAT
 | change or continue a task, even a merged one | `send ID "…" --wait`; the worker still knows everything |
 | review the user's own changes | `review --about "what they are for" --wait` |
 | let the user look before the merge | `start … --no-merge --wait`, later `merge ID` |
-| choose a model | `--model NAME`; `probe AGENT` lists them |
+| change a model | `model AGENT` for the choices, then `model use AGENT NAME` |
 | save an API key | `key web AGENT --wait`; say that a form opens in the browser |
 | show the user the work live again | `watch --open` |
 | see which agents can be used | `doctor` |
