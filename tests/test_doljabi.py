@@ -155,6 +155,29 @@ class Case(unittest.TestCase):
         self.assertIn("# Earlier review", last)
         self.assertIn("WRITE b fixed", last)
         self.assertIn("The author's answer:\nreport", last)
+        # It gets only what is new since then, and is told where to find the rest.
+        self.assertIn("-BADWORK\n+fixed", last)
+        path = re.search(r"the whole change is in (\S+)\. Look", last)[1]
+        self.assertIn("@@ -0,0 +1 @@\n+fixed", Path(path).read_text())
+        self.assertNotIn("the whole change is in", self.calls()[2]["prompt"])
+
+    def test_another_reviewer_sees_the_whole_change(self):
+        self.run_task("WRITE b BADWORK", "--fixes", "0", "--no-merge")
+        self.cli("send", "t1", "WRITE c two", "--wait")
+        self.assertIn("the whole change is in", self.calls()[-1]["prompt"])
+        self.cli("review", "t1", "--agent", "kimi", "--wait")
+        asked = self.calls()[-1]["calls"][-1][1]["prompt"][0]["text"]
+        self.assertIn("+two", asked)
+        self.assertNotIn("the whole change is in", asked)
+
+    def test_reviewer_that_cannot_work_is_asked_only_once(self):
+        asked = Path(self.tmp.name) / "asked"
+        script = f"echo x >> {asked}; echo Invalid API key >&2; exit 1"
+        self.config(reviewers=["dud", "claude"], dud={"type": "exec", "vendor": "x", "command": ["sh", "-c", script]})
+        s = self.run_task("WRITE b BADWORK")
+        self.assertEqual((s["status"], s["review"]["by"]), ("merged", "claude"))
+        self.assertEqual(self.names(), ["codex", "claude", "codex", "claude"])
+        self.assertEqual(asked.read_text(), "x\n")
 
     def test_disagreement_is_left_to_the_lead(self):
         s = self.run_task("WRITE b STUBBORN")

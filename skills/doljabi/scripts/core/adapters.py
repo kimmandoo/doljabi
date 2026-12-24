@@ -260,6 +260,7 @@ def command(t, d, prompt):
         argv += ["--model", model]
     if t["kind"] == "review":  # a long diff waits in d; a reviewer has no tool that could write there
         argv += ["--add-dir", str(d), "--json-schema", json.dumps(VERDICT_SCHEMA)]
+        argv += ["--strict-mcp-config"]  # the user's MCP servers would cost tokens, and some of them can write
     return argv + (["--resume", resume] if resume else []), prompt
 
 

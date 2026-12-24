@@ -145,6 +145,7 @@ class Job:
     def __init__(self, d, t, runner):
         self.st, self.d, self.t, self.runner = Store(t["repo"]), d, t, runner
         self.retried = False
+        self.unfit = {}  # reviewers that cannot work, for example because they are signed out, and why
 
     def phase(self, name):
         self.t["phase"] = name
@@ -293,11 +294,16 @@ class Job:
             raise End("done", "someone changed the worktree", f"send {t['id']} checks and commits those changes")
         tried = []
         for agent in [who] if who else reviewer_choices(t):
+            if agent in self.unfit:
+                tried.append(self.unfit[agent])
+                continue
             for _ in range(2):
                 verdict, error, again = self.consult(agent, t.get("reviewer_model") if who else None)
                 if verdict or not again:
                     break
             if not verdict:
+                if not again:
+                    self.unfit[agent] = error
                 tried.append(error)
                 continue
             t["passed"] = t["sha"] if verdict["verdict"] == "PASS" else None
@@ -336,28 +342,34 @@ class Job:
         if t["kind"] == "review":
             t["agent"] = agent
         self.phase("review")
-        verdict, error, begun = self.ask(r, rd, lambda _: review_brief(t, self.diff(rd)))
+        since = self.sent_back(agent)
+        diff, whole = self.diff(rd, since)
+        verdict, error, begun = self.ask(r, rd, lambda _: review_brief(t, diff, whole))
         verdict = verdict_of(verdict)
         if error or not verdict:
             return None, f"{agent}: {error or 'no valid verdict'}", begun and diagnose(r, error or "")[0]
-        return {"by": agent, "vendor": r["vendor"], "sha": t["sha"], **verdict}, None, False
+        return {"by": agent, "vendor": r["vendor"], "base": t["base"], "sha": t["sha"], **verdict}, None, False
 
-    def diff(self, rd):
-        """The change for the reviewer's prompt. What does not fit is left in a file."""
-        t = self.t
-        full = git("diff", t["base"], t["sha"], cwd=t["cwd"])
-        if len(full) <= MAX_DIFF:
-            return full
-        path = rd / "diff.patch"
-        path.write_text(full)
-        parts, room, shown = re.split(r"(?m)^(?=diff --git )", full), MAX_DIFF, set()
-        for i in sorted(range(len(parts)), key=lambda i: len(parts[i])):  # small files first; lock files are huge
-            if len(parts[i]) <= room:
-                room -= len(parts[i])
-                shown.add(i)
-        left = [p.splitlines()[0][len("diff --git ") :] for i, p in enumerate(parts) if i not in shown]
-        note = f"Too long to show in full. The complete diff is in {path}; read there what is missing here:\n"
-        return note + "\n".join(left) + "\n\n" + "".join(p for i, p in enumerate(parts) if i in shown)
+    def sent_back(self, agent):
+        """The commit that this agent has just sent back, if the worker's reply to that is all that is new."""
+        last = (self.t["reviews"] or [{}])[-1]
+        if (last.get("by"), last.get("base"), last.get("verdict")) == (agent, self.t["base"], "NEEDS_FIX"):
+            return last["sha"] if last["sha"] != self.t["sha"] else None
+
+    def diff(self, rd, since=None):
+        """(the diff for the reviewer's prompt, the file with the whole change if the prompt has only the news).
+
+        A reviewer that starts over each round keeps finding a little more in code it has already seen. That
+        costs a full round every time and rarely turns up anything that matters.
+        """
+        t, path = self.t, rd / "diff.patch"
+        whole = git("diff", t["base"], t["sha"], cwd=t["cwd"])
+        text = git("diff", since, t["sha"], cwd=t["cwd"]) if since else whole
+        if len(text) >= len(whole):
+            text, since = whole, None
+        if since or len(text) > MAX_DIFF:
+            path.write_text(whole)
+        return shorten(text, path) if len(text) > MAX_DIFF else text, path if since else None
 
     def merge(self):
         t, me = self.t, self.t["id"]
@@ -397,6 +409,18 @@ class Job:
                 repo.drop_worktree(t)
         except Fail as e:  # the merge itself is done
             t["kept"] = str(e)
+
+
+def shorten(diff, path):
+    """As many whole files of a long diff as fit. The path is where the reviewer finds the others."""
+    parts, room, shown = re.split(r"(?m)^(?=diff --git )", diff), MAX_DIFF, set()
+    for i in sorted(range(len(parts)), key=lambda i: len(parts[i])):  # small files first; lock files are huge
+        if len(parts[i]) <= room:
+            room -= len(parts[i])
+            shown.add(i)
+    left = [p.splitlines()[0][len("diff --git ") :] for i, p in enumerate(parts) if i not in shown]
+    note = f"Too long to show in full. The complete diff is in {path}; read there what is missing here:\n"
+    return note + "\n".join(left) + "\n\n" + "".join(p for i, p in enumerate(parts) if i in shown)
 
 
 def supervise(d):

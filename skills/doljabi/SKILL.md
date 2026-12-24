@@ -41,6 +41,8 @@ merge. Failed checks, findings and conflicts go back to the worker without you.
 - `--verify` is the project's own check. Always give it, with the setup: a new
   worktree lacks ignored files such as `node_modules`. It runs with the user's
   permissions. Use `--no-check` only if no check applies.
+- Split work only into independent parts that touch different files, three at most:
+  every task pays for its own reading, check and review.
 - Leave out `--agent` if the user named nobody. Name an agent only if the user
   did, since their code goes to its vendor. The same holds for `--reviewer`.
 - Do not check first whether an agent is ready. `start` says at once what is

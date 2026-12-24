@@ -106,7 +106,7 @@ flowchart LR
     M -->|result| L
 ```
 
-Failed tests, review findings and merge conflicts go straight back to the worker, up to three times. If your branch has moved on in the meantime, the work is brought up to date and tested again before it is merged. A worker may take as long as it needs; only a step without any activity for 30 minutes is stopped.
+Failed tests, review findings and merge conflicts go straight back to the worker, up to three times. After a correction, the reviewer checks its earlier findings and what has changed since, not the whole work again. If your branch has moved on in the meantime, the work is brought up to date and tested again before it is merged. A worker may take as long as it needs; only a step without any activity for 30 minutes is stopped.
 
 ### Watch it live
 

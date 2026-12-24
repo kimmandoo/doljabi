@@ -44,6 +44,7 @@ if review:
     for f in re.findall(r"complete diff is in (\S+);", prompt):
         diff += open(f).read()
     fix = {"severity": "major", "location": "b", "problem": "p", "fix": "WRITE b fixed"}
+    diff = "\n".join(x for x in diff.splitlines() if x[:1] != "-")  # what the change took out is no problem any more
     findings = [fix] if "BADWORK" in diff else [{**fix, "fix": "none"}] if "STUBBORN" in diff else []
     if "NITPICK" in diff:
         findings = [{**fix, "severity": "minor", "fix": "f"}]
