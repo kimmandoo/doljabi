@@ -125,7 +125,7 @@ class Client:
     def open(self):
         """Start or resume a session and return its setup response."""
         init = self.call(
-            "initialize", protocolVersion=1, clientCapabilities={}, clientInfo={"name": "doljabi", "version": "0.1.1"}
+            "initialize", protocolVersion=1, clientCapabilities={}, clientInfo={"name": "doljabi", "version": "0.1.3"}
         )
         if init.get("protocolVersion") != 1:
             raise AgentError(f"unsupported ACP version {init.get('protocolVersion')}")
