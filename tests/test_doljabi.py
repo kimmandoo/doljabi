@@ -520,6 +520,16 @@ class Case(unittest.TestCase):
         )
         self.assertEqual(self.cli("start", "WRITE c one", *start[2:])["finished"][0]["status"], "merged")
 
+    def test_task_that_cannot_start_yet_need_not_be_written_again(self):
+        text = "WRITE b one\n" + "Details. " * 40
+        self.assertNotIn("saved", self.cli("start", "WRITE b one", "--agent", "nobody", ok=False)["error"])
+        error = self.cli("start", "--agent", "nobody", text=text, ok=False)["error"]
+        path = re.search(r"repeat the command with (\S+) as TASK", error)[1]
+        s = self.cli("start", path, "--agent", "codex", "--wait")["finished"][0]
+        self.assertEqual((s["status"], s["title"]), ("merged", "WRITE b one"))
+        self.assertIn("Details. Details.", self.calls()[0]["prompt"])
+        self.assertFalse(Path(path).exists())
+
     def test_guess_at_the_projects_check(self):
         sys.path.insert(0, str(CLI.parent))
         self.addCleanup(sys.path.remove, str(CLI.parent))

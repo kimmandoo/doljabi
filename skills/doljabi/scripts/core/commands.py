@@ -3,6 +3,7 @@
 import contextlib
 import fcntl
 import getpass
+import hashlib
 import json
 import os
 import re
@@ -77,7 +78,9 @@ from .watch import show
 LIMIT = 1_800  # seconds without a sign of life
 ROOM = 8_000  # for the reports of all results together
 MAX_REPORT = {"ask": 6_000, "work": 1_500}  # an answer is what the user wanted; a worker's report is only a claim
+MAX_MERGED = 800  # the report on work that is already checked, reviewed and merged
 MAX_TAIL = 1_200
+DRAFT = 200  # a task from this length on is kept if it cannot start yet
 MAX_ERROR = 900
 MAX_DIFF = 30_000
 MAX_MODELS = 40
@@ -133,7 +136,7 @@ def result(st, t, room=ROOM):
     out, d = brief(t), st.dir(t["id"])
     report = t.get("report")
     if report:
-        most = min(MAX_REPORT.get(t["kind"], ROOM), room)
+        most = min(MAX_MERGED if t["status"] == "merged" else MAX_REPORT.get(t["kind"], ROOM), room)
         out["report"] = report[:most]
         if len(report) > most:
             full = d / f"report-{t['attempt']}.md"
@@ -159,6 +162,8 @@ def result(st, t, room=ROOM):
         if t["kind"] == "review" and r.get("summary"):
             out["review"]["summary"] = r["summary"]
         found = [f"{i}. [{f['severity']}] {f['location']}: {f['problem']}" for i, f in enumerate(r["findings"], 1)]
+        if t["status"] == "merged" and len(found) > 3:  # only minor ones are left by then
+            found = [*found[:3], f"{len(found) - 3} more minor ones"]
         if found:
             out["review"]["findings"] = found
     if t["kind"] == "work" and t["sha"] != t["base"]:
@@ -416,9 +421,23 @@ def heading(text):
 
 
 def cmd_start(st, a):
+    text = read_text(a.spec)
+    draft = st.root / f"draft-{hashlib.sha256(text.encode()).hexdigest()[:8]}.md"
+    try:
+        t, out = begin(st, a, text)
+    except Fail as e:
+        if len(text) < DRAFT:
+            raise
+        draft.write_text(text)  # writing the task again would cost the lead far more than naming a file
+        raise Fail(f"{e}. The task is saved: repeat the command with {draft} as TASK instead of the text")
+    draft.unlink(missing_ok=True)
+    return follow(st, a, t, out)
+
+
+def begin(st, a, text):
+    """Create a task and let it run: (the task, what the lead should know now)."""
     if a.model and not a.agent:
         raise Fail("name the --agent that this --model belongs to")
-    text = read_text(a.spec)
     if git("rev-parse", "--verify", "-q", "HEAD", cwd=st.repo, check=False).returncode:
         raise Fail("the repository has no commits; workers need a commit to branch from")
     for who in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"):
@@ -479,7 +498,7 @@ def cmd_start(st, a):
     warnings = [w for w in (unguarded(t), unseen) if w]
     if warnings:
         out["warnings"] = warnings
-    return follow(st, a, t, out)
+    return t, out
 
 
 def follow(st, a, t, out=None):
