@@ -15,6 +15,7 @@ skills/doljabi/
     acp.py                  Agent Client Protocol client
     supervisor.py           Runs, checks and records one attempt
     commands.py, cli.py     Subcommands and argument parsing
+    watch.py                Live terminal view
     store.py                Task records and locks
     prompts.py, common.py   Agent instructions, shared helpers
 tests/

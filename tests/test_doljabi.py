@@ -2,13 +2,18 @@
 
 import json
 import os
+import pty
+import re
+import select
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 CLI = Path(__file__).resolve().parents[1] / "skills/doljabi/scripts/doljabi.py"
 FAKES = Path(__file__).resolve().parent / "fakes"
@@ -345,6 +350,61 @@ class Case(unittest.TestCase):
         self.assertLess(time.time() - t0, 3)
         for h in hung:
             self.cli("stop", h)
+
+    def test_watch_shows_live_progress_and_neutralizes_escapes(self):
+        script = r"printf 'step one\n\033]0;evil\007\033[2Jstep two\n'; sleep 2; echo x > b"
+        self.config(mine={"type": "exec", "command": ["sh", "-c", script]})
+        main, term = pty.openpty()
+        w = subprocess.Popen(
+            [sys.executable, str(CLI), "watch"], cwd=self.repo, env={**self.env, "TERM": "xterm"}, stdout=term
+        )
+        os.close(term)
+        self.addCleanup(os.close, main)
+        self.addCleanup(w.wait)
+        self.addCleanup(w.kill)
+        seen = ""
+
+        def until(text):
+            nonlocal seen
+            end = time.time() + 15
+            while text not in seen:
+                self.assertTrue(select.select([main], [], [], max(end - time.time(), 0))[0], seen)
+                seen += os.read(main, 65536).decode(errors="replace")
+
+        until("waiting for a worker")
+        self.work("x", "--verify", "echo checking; sleep 1", agent="mine")
+        until("checks passed")
+        for text in ("step one", "step two", "1 running", "working", "checks: echo checking"):
+            self.assertIn(text, seen)
+        self.assertNotIn("evil", seen)
+        self.assertNotIn("\x1b[2J", seen)
+        w.send_signal(signal.SIGINT)
+        until("\x1b[?25h")
+        self.assertEqual(w.wait(5), 0)
+
+    def test_watch_layout_fits_any_terminal(self):
+        sys.path.insert(0, str(CLI.parent))
+        self.addCleanup(sys.path.remove, str(CLI.parent))
+        from core import watch
+
+        task = {"id": "t1", "agent": "codex", "title": "한글 제목 " * 20, "started": time.time()}
+        for columns, lines in ((200, 50), (80, 24), (38, 20), (20, 5), (10, 3)):
+            size = os.terminal_size((columns, lines))
+            with mock.patch.object(watch.shutil, "get_terminal_size", return_value=size):
+                for ascii_only in (True, False):
+                    v = watch.View(None, ascii_only)
+                    v.tty = True
+                    v.tasks = {
+                        i: {"t": task, "at": 0, "stage": "working", "now": ("say", "가나다 " * 60)} for i in range(9)
+                    }
+                    v.log(task, "say", "가나다 " * 60)
+                    rows = v.panel()
+                    self.assertLess(len(rows), lines)
+                    for text in v.buf + [text for _, text in rows]:
+                        left = re.split(r"\x1b\[K", text)[0]
+                        self.assertLess(watch.cells(watch.ESCAPES.sub("", left)), max(columns, 12) + 1)
+                        if ascii_only:
+                            self.assertNotRegex(text, "[│─·…›⠋]")
 
     def test_agent_ignoring_sigterm_is_killed(self):
         self.config(stubborn={"type": "exec", "command": ["sh", "-c", "trap '' TERM; while :; do sleep 0.2; done"]})
