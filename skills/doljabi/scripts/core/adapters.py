@@ -1,6 +1,7 @@
 """Turn a task into an agent command line, and its output into a result."""
 
 import contextlib
+import functools
 import json
 import os
 import shutil
@@ -9,7 +10,7 @@ import sys
 from pathlib import Path
 
 from .common import Fail
-from .config import codex_models, secret, spec_of
+from .config import codex_models, key_file, secret, spec_of
 from .prompts import VERDICT_FORMAT, VERDICT_SCHEMA
 
 MAX_ARG = 120_000  # bytes; Linux limits one argument to 128 KiB
@@ -24,11 +25,19 @@ def guard(t):
     argv = ["bwrap", "--die-with-parent", "--dev-bind", "/", "/"]
     for p in t["protect"]:
         argv += ["--ro-bind", p, p]
+    # An agent gets its own key as a variable; the file also holds everyone else's.
+    if key_file().exists():
+        argv += ["--ro-bind", "/dev/null", str(key_file().resolve())]
     return argv + ["--bind" if t["kind"] == "work" else "--ro-bind", t["cwd"], t["cwd"], "--chdir", t["cwd"]]
 
 
 def can_guard(spec):
-    if spec["type"] not in ("acp", "exec") or spec.get("guard") is False or not shutil.which("bwrap"):
+    return spec["type"] in ("acp", "exec") and spec.get("guard") is not False and bwrap_works()
+
+
+@functools.lru_cache(None)
+def bwrap_works():
+    if not shutil.which("bwrap"):
         return False
     return subprocess.run(["bwrap", "--dev-bind", "/", "/", "true"], capture_output=True).returncode == 0
 
@@ -55,7 +64,7 @@ def child_env(t=None, state=None):
         env[k] = secret(v[1:]) if v.startswith("$") else v
     for k in spec.get("keys", []):
         if secret(k):
-            env.setdefault(k, secret(k))
+            env[k] = secret(k)
     if spec.get("private_home"):
         env["CLAUDE_CONFIG_DIR"] = str(Path(state) / f"home-{t['agent']}")
     env["DOLJABI_WORKER"] = "1"

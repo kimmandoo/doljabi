@@ -39,6 +39,7 @@ class Case(unittest.TestCase):
             "DOLJABI_OPENCODE_BIN": str(root / "acp"),
             "DOLJABI_GROK_BIN": str(root / "acp"),
             "DOLJABI_GLM_BIN": str(root / "claude"),
+            "DOLJABI_NO_BROWSER": "1",
             "FAKE_LOG": str(self.log),
             "CLI": str(CLI),
             "ANTIGRAVITY_X": "secret",
@@ -298,7 +299,7 @@ class Case(unittest.TestCase):
     def test_saved_key_feeds_the_agent_and_is_never_printed(self):
         env = {k: v for k, v in self.env.items() if k != "ZAI_API_KEY"}
         self.env = env
-        self.assertIn("key set ZAI_API_KEY", self.cli("doctor")["unavailable"]["glm"])
+        self.assertIn("key web ZAI_API_KEY", self.cli("doctor")["unavailable"]["glm"])
         self.assertIn("API key", self.cli("start", "-", "--agent", "glm", "--title", "T", text="x", ok=False)["error"])
         r = self.cli("key", "set", "ZAI_API_KEY", text="zk-secret\n")
         self.assertNotIn("zk-secret", json.dumps(r))
@@ -331,6 +332,109 @@ class Case(unittest.TestCase):
         self.assertEqual(listed["keys"]["ZAI_API_KEY"]["set"], "key file")
         self.assertNotIn("web-secret", json.dumps(listed))
         self.assertIn("web-secret", Path(listed["file"]).read_text())
+        self.assertEqual(self.cli("key", "wait", "ZAI_API_KEY"), {"ok": True, "saved": "ZAI_API_KEY", "ready": ["glm"]})
+
+    def test_key_web_form_details(self):
+        import socket
+        import urllib.error
+        import urllib.request
+        from urllib.parse import urlsplit
+
+        self.assertIn("not a valid", self.cli("key", "web", "bad name", ok=False)["error"])
+        self.assertIn("no form", self.cli("key", "wait", "ZAI_API_KEY", ok=False)["error"])
+        url = self.cli("key", "web", "ZAI_API_KEY")["url"]
+        self.assertFalse(self.cli("key", "wait", "ZAI_API_KEY", "--timeout", "1")["saved"])
+        idle = socket.create_connection(("127.0.0.1", urlsplit(url).port))  # what browsers do to save time
+        self.addCleanup(idle.close)
+
+        def get(data=None, **headers):
+            return urllib.request.urlopen(urllib.request.Request(url, data, headers), timeout=5)
+
+        page = get(**{"Accept-Language": "ko-KR,en;q=0.8"})
+        self.assertIn("default-src 'none'", page.headers["Content-Security-Policy"])
+        text = page.read().decode()
+        self.assertIn('lang="ko"', text)
+        self.assertIn("glm", text)
+        self.assertNotRegex(text, r"\$[a-z]")
+        for data, headers, code in ((None, {"Host": "evil.example"}, 404), (b"value=two+words", {}, 400)):
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                get(data, **headers)
+            self.assertEqual(e.exception.code, code)
+            e.exception.close()
+        self.assertIn(b"Key saved", get(b"value=k").read())
+
+    def test_failed_check_goes_back_to_the_worker_by_itself(self):
+        # The fake writes what its prompt says, and the output of the check is part of the next prompt.
+        check = "grep -q two b || { echo WRITE b two; exit 1; }"
+        s = self.cli(
+            *("start", "-", "--agent", "codex", "--title", "T", "--verify", check, "--fixes", "2", "--wait"),
+            text="WRITE b one",
+        )["finished"][0]
+        self.assertEqual((s["status"], s["attempt"], s["verify"]), ("done", 2, {"exit": 0}))
+        self.assertIn("resume", self.calls()[-1]["argv"])
+        # A worker that changes nothing is not asked again.
+        tid, s = self.work("WRITE b one", "--verify", "exit 1", "--fixes", "5")
+        self.assertEqual((s["status"], s["attempt"]), ("verify_failed", 2))
+        # By hand, the output is added without the lead repeating it.
+        self.cli("send", tid, "--fixes", "0", "--wait")
+        self.assertIn("The check `exit 1` failed", self.calls()[-1]["prompt"])
+
+    def test_wait_reports_each_result_once(self):
+        tid = self.cli("start", "-", "--agent", "codex", "--title", "T", text="WRITE b one")["started"]["id"]
+        self.cli("wait", tid)
+        self.assertEqual(self.cli("wait")["finished"], [])
+        self.cli("send", tid, "-", text="WRITE b two")
+        self.cli("wait", tid)
+        (Path(self.cli("show", tid)["logs"]) / "seen-2").unlink()
+        done = self.cli("wait")["finished"]
+        self.assertEqual([(t["id"], t["report"]) for t in done], [(tid, "report")])
+
+    def test_findings_are_sent_by_number(self):
+        tid, _ = self.work("WRITE b BADWORK")
+        self.assertIn("no review", self.cli("send", tid, "--findings", "all", ok=False)["error"])
+        r = self.cli("review", tid, "--wait")["finished"][0]
+        self.assertEqual((r["verdict"], r["review"]["findings"][0]["n"]), ("NEEDS_FIX", 1))
+        self.assertNotIn("report", r)
+        self.assertIn("1 to 1", self.cli("send", tid, "--findings", "2", ok=False)["error"])
+        self.cli("send", tid, "--findings", "1", "--wait")
+        self.assertIn("- [major] x: p Suggested fix: f", self.calls()[-1]["prompt"])
+
+    def test_output_stays_small_and_nothing_is_lost(self):
+        self.config(mine={"type": "exec", "command": ["sh", "-c", "yes 가나다 | head -3000; yes abc | head -9000 > b"]})
+        _, s = self.work("x", agent="mine")
+        self.assertLess(len(json.dumps(s, ensure_ascii=False).encode()), 7500)
+        self.assertEqual(Path(s["report_cut"].split(" in ")[1]).read_text().count("가나다"), 3000)
+        d = self.cli("diff", s["id"])
+        self.assertNotIn("diff", d)
+        self.assertIn("+abc", Path(d["too_long"].split(" to ")[1]).read_text())
+
+    def test_follow_up_question_keeps_the_session(self):
+        tid, _ = self.work("q", "--read-only", agent="claude")
+        self.assertEqual(self.cli("send", tid, "-", "--wait", text="more")["finished"][0]["status"], "done")
+        self.assertIn("--resume", self.calls()[-1]["argv"])
+        self.assertNotIn("Edit", " ".join(self.calls()[-1]["argv"]))
+
+    def test_merge_tidies_up_but_keeps_manual_edits(self):
+        tid, s = self.work("WRITE b one", "--verify", "true")
+        self.review(tid)
+        self.assertIn("nothing to rerun", self.cli("merge", tid)["next"])
+        self.assertFalse(Path(s["worktree"]).exists())
+        self.assertEqual(self.cli("status")["tasks"], [])
+        tid, s = self.work("WRITE c one")
+        edited = Path(s["worktree"]) / "c"
+        edited.write_text("mine")
+        self.assertIn("uncommitted", self.cli("merge", tid, "--skip-review")["kept"])
+        self.assertEqual(edited.read_text(), "mine")
+
+    @unittest.skipUnless(
+        subprocess.run("bwrap --dev-bind / / true", shell=True, capture_output=True).returncode == 0, "no bwrap"
+    )
+    def test_guarded_agent_cannot_read_the_key_file(self):
+        path = Path(self.cli("key", "set", "ZAI_API_KEY", text="zk-secret")["file"])
+        self.config(mine={"type": "exec", "command": ["sh", "-c", f"echo start; cat {path} 2>&1; echo end"]})
+        _, s = self.work("x", "--read-only", agent="mine")
+        self.assertIn("end", s["report"])
+        self.assertNotIn("zk-secret", s["report"])
 
     def test_wait_wakes_promptly_and_cap_is_configurable(self):
         self.config(max_workers=4)

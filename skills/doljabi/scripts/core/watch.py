@@ -67,6 +67,12 @@ def clip(text, width, more="…"):
     return out + more if width > 0 else ""
 
 
+def window():
+    """Terminal size. Some terminals report 0, which Python before 3.11 passes on as it is."""
+    size = shutil.get_terminal_size()
+    return os.terminal_size((size.columns or 80, size.lines or 24))
+
+
 def clock(seconds):
     m, s = divmod(int(max(seconds, 0)), 60)
     return f"{m}:{s:02}"
@@ -164,7 +170,7 @@ class View:
         self.layout(*line)
 
     def layout(self, t, mark, text, color="", style=""):
-        width = shutil.get_terminal_size().columns if self.tty else 200
+        width = window().columns if self.tty else 200
         name = f"{t['id']} {t['agent']}"
         self.tag = min(max(self.tag, len(name)), 20)
         same, self.last = self.last == t["id"], t["id"]
@@ -186,6 +192,10 @@ class View:
                 self.seen.add(key)
                 if self.first and t["status"] != "running":
                     continue
+                for old in [k for k in self.tasks if k[0] == t["id"]]:  # the worker went on to fix a failed check
+                    w = self.tasks.pop(old)
+                    self.follow(w["t"], w)
+                    self.log(t, "bad", "checks failed; the worker is fixing it", "yellow")
                 d, n = self.st.dir(t["id"]), t["attempt"]
                 self.tasks[key] = {
                     "events": Tail(d / f"events-{n}.jsonl"),
@@ -252,7 +262,7 @@ class View:
         return width - 1, out + f"\x1b[K\x1b[{width - cells(right)}G" + self.paint("dim", right)
 
     def panel(self):
-        size, now, sym = shutil.get_terminal_size(), time.time(), self.sym
+        size, now, sym = window(), time.time(), self.sym
         width = max(size.columns, 12)
         counts = [f"{len(self.tasks)} running"] + [
             f"{n} {k}" for k, n in zip(("ok", "failed"), self.done.values()) if n
@@ -296,7 +306,7 @@ class View:
         if not self.tty:
             out = "".join(line + "\n" for line in self.buf)
         else:
-            out, rows, size = self.erase(), [text for _, text in self.panel()], shutil.get_terminal_size()
+            out, rows, size = self.erase(), [text for _, text in self.panel()], window()
             if self.size and size != self.size:
                 # Terminals differ in how they re-wrap old lines, so start from a clear screen.
                 out, self.buf, self.last = "\x1b[H\x1b[2J", [], None

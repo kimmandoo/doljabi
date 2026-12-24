@@ -12,6 +12,7 @@ from pathlib import Path
 from .adapters import child_env, command, parse, valid_verdict
 from .common import GIT_NO_HOOKS, Fail, git
 from .config import max_workers
+from .prompts import check_failure, restate
 from .store import read_task, save
 
 ENTRY = str(Path(__file__).resolve().parent.parent / "doljabi.py")
@@ -81,7 +82,7 @@ def supervise(d):
         halt["pid"] = None
         return halt["reason"] or p.returncode
 
-    try:
+    def attempt():
         n = t["attempt"]
         argv, text = command(t, d)
         (d / f"stdin-{n}.txt").write_text(text)
@@ -131,6 +132,23 @@ def supervise(d):
                         t["status"] = "verify_failed"
             if t["status"] == "running":
                 t["status"] = "done"
+
+    try:
+        attempt()
+        for _ in range(t.get("fixes") or 0):
+            # The worker can act on its own check output; the lead need not spend a turn on relaying it.
+            if t["status"] != "verify_failed":
+                break
+            before = t["sha"]
+            prompt = restate(t, check_failure(t))
+            t.pop("phase", None)
+            t.pop("verify")
+            t.update(status="running", attempt=t["attempt"] + 1)
+            (d / f"prompt-{t['attempt']}.txt").write_text(prompt)
+            save(d, t)
+            attempt()
+            if t["sha"] == before:
+                break  # no change, so another round would not help either
     except Exception as e:  # must reach the lead rather than vanish with this process
         t["status"], t["error"] = "failed", f"{type(e).__name__}: {e}"
     t.pop("phase", None)

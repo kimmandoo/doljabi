@@ -8,6 +8,17 @@ env      extra variables; "$NAME" copies NAME from the user's environment or key
 keys     optional API key variables passed on to this agent only, from the environment or key file.
 """
 
+# Where a person creates each key; shown as a link on the key form.
+KEY_PAGES = {
+    "ZAI_API_KEY": "https://z.ai/manage-apikey/apikey-list",
+    "DEEPSEEK_API_KEY": "https://platform.deepseek.com/api_keys",
+    "ANTHROPIC_API_KEY": "https://platform.claude.com/settings/keys",
+    "CODEX_API_KEY": "https://platform.openai.com/api-keys",
+    "GEMINI_API_KEY": "https://aistudio.google.com/apikey",
+    "XAI_API_KEY": "https://console.x.ai",
+    "MISTRAL_API_KEY": "https://console.mistral.ai/api-keys",
+}
+
 
 def acp(vendor, *command, npm=None, auth=(), keys=()):
     return {

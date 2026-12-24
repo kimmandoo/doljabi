@@ -1,5 +1,7 @@
 """User config merged over the built-in agents, and lookup of their CLIs."""
 
+import contextlib
+import fcntl
 import json
 import os
 import re
@@ -107,26 +109,45 @@ def write_keys(keys):
     os.replace(tmp, path)
 
 
-def set_key(name, value):
+def check_key_name(name):
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
         raise Fail(f"{name} is not a valid environment variable name")
-    if not value or "\n" in value:
-        raise Fail("the key is empty or has more than one line")
-    write_keys({**saved_keys(), name: value})
+
+
+@contextlib.contextmanager
+def key_lock():
+    """Two forms may save at the same moment; neither may lose the other's key."""
+    key_file().parent.mkdir(parents=True, exist_ok=True)
+    with open(key_file().parent / ".env.lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def set_key(name, value):
+    check_key_name(name)
+    if not value or not value.isprintable() or " " in value:
+        raise Fail("the key must be one line without spaces")
+    with key_lock():
+        write_keys({**saved_keys(), name: value})
 
 
 def unset_key(name):
-    keys = saved_keys()
-    if name not in keys:
-        raise Fail(f"{name} is not in {key_file()}")
-    del keys[name]
-    write_keys(keys)
+    with key_lock():
+        keys = saved_keys()
+        if name not in keys:
+            raise Fail(f"{name} is not in {key_file()}")
+        del keys[name]
+        write_keys(keys)
 
 
 def key_names(spec):
     """(required, optional) variable names an agent reads its API key from."""
     required = [v[1:] for v in spec.get("env", {}).values() if v.startswith("$")]
     return required, [n for n in spec.get("keys", []) if n not in required]
+
+
+def key_users(name):
+    return [agent for agent, spec in registry().items() if name in sum(key_names(spec), [])]
 
 
 def missing_env(spec):
@@ -142,7 +163,7 @@ def need_agent(agent):
     if missing_env(spec):
         names = ", ".join(missing_env(spec))
         raise Fail(
-            f"{agent} needs an API key: {names}. Ask the user to run `doljabi.py key set NAME` in their own terminal"
+            f"{agent} needs an API key: {names}. Run key web {missing_env(spec)[0]}, then key wait {missing_env(spec)[0]}"
         )
     return spec, b
 
